@@ -66,12 +66,12 @@ export function ExportDiffHTML(arg1, arg2, arg3) {
   return window['go']['main']['App']['ExportDiffHTML'](arg1, arg2, arg3);
 }
 
-export function ExportInventoryJSON() {
-  return window['go']['main']['App']['ExportInventoryJSON']();
+export function ExportInventory(arg1) {
+  return window['go']['main']['App']['ExportInventory'](arg1);
 }
 
-export function ExportScanToExcel(arg1) {
-  return window['go']['main']['App']['ExportScanToExcel'](arg1);
+export function ExportScan(arg1, arg2) {
+  return window['go']['main']['App']['ExportScan'](arg1, arg2);
 }
 
 export function GetAllBackups() {
