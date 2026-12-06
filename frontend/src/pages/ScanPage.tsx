@@ -110,6 +110,7 @@ export default function ScanPage() {
   const [testResult, setTestResult] = useState<any>(null)
   const [testing, setTesting] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [exportFormat, setExportFormat] = useState<'json' | 'csv' | 'xlsx'>('xlsx')
   const [resultSearch, setResultSearch] = useState('')
   const [resultSort, setResultSort] = useState<'ip' | 'hostname' | 'vendor'>('ip')
   const resultDeviceIds = useRef<string[]>([])
@@ -222,13 +223,13 @@ export default function ScanPage() {
     }
   }
 
-  const handleExportExcel = async () => {
+  const handleExport = async () => {
     setExporting(true)
     try {
       const m = await getBackend()
-      await callBackend(() => m.ExportScanToExcel(resultDeviceIds.current))
+      await callBackend(() => m.ExportScan(exportFormat, resultDeviceIds.current))
     } catch (e: any) {
-      setError('Export Excel : ' + (e?.message || String(e)))
+      setError('Export : ' + (e?.message || String(e)))
     } finally {
       setExporting(false)
     }
@@ -428,9 +429,21 @@ export default function ScanPage() {
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" size="sm" onClick={() => navigate('/backup', { state: { source: 'last_scan', deviceIds: results.map(device => device.id) } })} className="h-8">Sauvegarder les résultats</Button>
                   <Button variant="secondary" size="sm" onClick={() => navigate('/audit', { state: { source: 'last_scan', deviceIds: results.map(device => device.id) } })} className="h-8">Auditer les résultats</Button>
-                  <Button variant="outline" size="sm" loading={exporting} onClick={handleExportExcel} className="h-8">
-                    <FileSpreadsheet className="w-4 h-4 mr-2" /> Exporter le rapport
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <select
+                      value={exportFormat}
+                      onChange={e => setExportFormat(e.target.value as 'json' | 'csv' | 'xlsx')}
+                      className="appearance-none bg-slate-900/60 border border-slate-700/60 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 cursor-pointer h-8"
+                      title="Format d'export"
+                    >
+                      <option value="xlsx">Excel</option>
+                      <option value="csv">CSV</option>
+                      <option value="json">JSON</option>
+                    </select>
+                    <Button variant="outline" size="sm" loading={exporting} onClick={handleExport} className="h-8">
+                      <FileSpreadsheet className="w-4 h-4 mr-2" /> Exporter le rapport
+                    </Button>
+                  </div>
                 </div>
               </div>
               <div className="flex flex-col sm:flex-row gap-3">

@@ -8,6 +8,11 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
+## [1.8.0] - 2026-12-06
+
+### Ajouts
+- **Export multi-format de l'inventaire et du scan réseau** : choix entre JSON, CSV et Excel (XLSX) depuis les pages Inventaire et Scan réseau.
+
 ### Documentation et contribution
 
 - Préparation des releases Windows avec un nom d'exécutable versionné (`NetTools-<version>.exe`), déterminé depuis `wails.json`, et son empreinte SHA-256 ; documentation de téléchargement et packaging mise à jour.

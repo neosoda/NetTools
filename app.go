@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -415,25 +416,180 @@ func (a *App) ClearInventory() error {
 	return nil
 }
 
-// ExportInventoryJSON opens a save dialog and writes the current inventory as JSON.
-func (a *App) ExportInventoryJSON() error {
+// ExportInventory opens a save dialog and writes the current inventory in the
+// requested format: "json", "csv" or "xlsx".
+func (a *App) ExportInventory(format string) error {
 	var devices []models.Device
 	if err := db.DB.Order("hostname, ip").Find(&devices).Error; err != nil {
 		return err
 	}
+
+	switch strings.ToLower(format) {
+	case "csv":
+		return a.exportDevicesCSV(devices, "inventaire", "Exporter l'inventaire en CSV")
+	case "xlsx":
+		return a.exportDevicesXLSX(devices, "inventaire", "Exporter l'inventaire en Excel")
+	default:
+		return a.exportDevicesJSON(devices, "inventaire", "Exporter l'inventaire en JSON")
+	}
+}
+
+func (a *App) exportDevicesJSON(devices []models.Device, baseName, title string) error {
 	data, err := json.MarshalIndent(devices, "", "  ")
 	if err != nil {
 		return err
 	}
 	savePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Exporter l'inventaire",
-		DefaultFilename: "inventaire.json",
-		Filters:         []runtime.FileFilter{{DisplayName: "JSON", Pattern: "*.json"}},
+		Title:           title,
+		DefaultFilename: baseName + ".json",
+		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
 	})
 	if err != nil || savePath == "" {
 		return nil
 	}
 	return os.WriteFile(savePath, data, 0644)
+}
+
+func (a *App) exportDevicesCSV(devices []models.Device, baseName, title string) error {
+	savePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           title,
+		DefaultFilename: baseName + ".csv",
+		Filters:         []runtime.FileFilter{{DisplayName: "CSV (*.csv)", Pattern: "*.csv"}},
+	})
+	if err != nil || savePath == "" {
+		return nil
+	}
+	f, err := os.Create(savePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w := csv.NewWriter(f)
+	defer w.Flush()
+	headers := []string{"IP", "Hostname", "Adresse MAC", "Fabricant", "Modèle", "Version OS", "Uptime (s)", "Location", "Contact", "Numéro de série", "Tags", "SNMP", "Port SNMP", "Port SSH", "Groupe", "Vu le", "État connectivité", "Créé le", "Modifié le"}
+	if err := w.Write(headers); err != nil {
+		return err
+	}
+	for _, d := range devices {
+		lastSeen := ""
+		if d.LastSeenAt != nil {
+			lastSeen = d.LastSeenAt.Format("02/01/2006 15:04")
+		}
+		record := []string{
+			d.IP, d.Hostname, d.MACAddress, d.Vendor, d.Model, d.OSVersion,
+			strconv.FormatInt(d.UptimeSeconds, 10), d.Location, d.Contact, d.SerialNumber,
+			d.Tags, d.SNMPVersion, strconv.Itoa(d.SNMPPort), strconv.Itoa(d.SSHPort),
+			d.GroupName, lastSeen, d.ConnectivityStatus,
+			d.CreatedAt.Format("02/01/2006 15:04"), d.UpdatedAt.Format("02/01/2006 15:04"),
+		}
+		if err := w.Write(record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) exportDevicesXLSX(devices []models.Device, baseName, title string) error {
+	savePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           title,
+		DefaultFilename: baseName + ".xlsx",
+		Filters:         []runtime.FileFilter{{DisplayName: "Fichier Excel (*.xlsx)", Pattern: "*.xlsx"}},
+	})
+	if err != nil || savePath == "" {
+		return nil
+	}
+	return writeDevicesXLSX(savePath, devices)
+}
+
+// writeDevicesXLSX writes a styled Excel workbook from a device list.
+func writeDevicesXLSX(destPath string, devices []models.Device) error {
+	f := excelize.NewFile()
+	defer f.Close()
+
+	sheet := "Équipements"
+	f.SetSheetName("Sheet1", sheet)
+
+	headerStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Color: "FFFFFF", Size: 11},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"1E3A5F"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+		Border:    []excelize.Border{{Type: "bottom", Color: "4472C4", Style: 2}},
+	})
+	evenStyle, _ := f.NewStyle(&excelize.Style{
+		Fill:   excelize.Fill{Type: "pattern", Color: []string{"EBF0FA"}, Pattern: 1},
+		Font:   &excelize.Font{Size: 10},
+		Border: []excelize.Border{{Type: "left", Color: "D0D8EC", Style: 1}, {Type: "right", Color: "D0D8EC", Style: 1}},
+	})
+	oddStyle, _ := f.NewStyle(&excelize.Style{
+		Fill:   excelize.Fill{Type: "pattern", Color: []string{"FFFFFF"}, Pattern: 1},
+		Font:   &excelize.Font{Size: 10},
+		Border: []excelize.Border{{Type: "left", Color: "D0D8EC", Style: 1}, {Type: "right", Color: "D0D8EC", Style: 1}},
+	})
+	ipStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Color: "1F4E79", Size: 10, Family: "Courier New"},
+		Alignment: &excelize.Alignment{Horizontal: "left"},
+	})
+
+	headers := []string{"#", "Adresse IP", "Hostname", "Adresse MAC", "Fabricant", "Modèle", "Version OS", "Uptime", "Location", "Contact", "Numéro de série", "Tags", "Groupe", "Vu le", "État"}
+	for i, h := range headers {
+		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		f.SetCellValue(sheet, cell, h)
+		f.SetCellStyle(sheet, cell, cell, headerStyle)
+	}
+
+	colWidths := []float64{5, 16, 22, 20, 14, 18, 18, 12, 22, 18, 20, 16, 16, 18, 14}
+	for i := range colWidths {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		f.SetColWidth(sheet, col, col, colWidths[i])
+	}
+	f.SetRowHeight(sheet, 1, 22)
+
+	for i, d := range devices {
+		row := i + 2
+		style := oddStyle
+		if i%2 == 0 {
+			style = evenStyle
+		}
+		uptime := ""
+		if d.UptimeSeconds > 0 {
+			days := d.UptimeSeconds / 86400
+			hours := (d.UptimeSeconds % 86400) / 3600
+			minutes := (d.UptimeSeconds % 3600) / 60
+			if days > 0 {
+				uptime = fmt.Sprintf("%dj %dh%02dm", days, hours, minutes)
+			} else {
+				uptime = fmt.Sprintf("%dh%02dm", hours, minutes)
+			}
+		}
+		lastSeen := ""
+		if d.LastSeenAt != nil {
+			lastSeen = d.LastSeenAt.Format("02/01/2006 15:04")
+		}
+		values := []interface{}{
+			i + 1, d.IP, d.Hostname, d.MACAddress, d.Vendor, d.Model, d.OSVersion,
+			uptime, d.Location, d.Contact, d.SerialNumber, d.Tags, d.GroupName, lastSeen, d.ConnectivityStatus,
+		}
+		for j, v := range values {
+			cell, _ := excelize.CoordinatesToCellName(j+1, row)
+			f.SetCellValue(sheet, cell, v)
+			if j == 1 {
+				f.SetCellStyle(sheet, cell, cell, ipStyle)
+			} else {
+				f.SetCellStyle(sheet, cell, cell, style)
+			}
+		}
+		f.SetRowHeight(sheet, row, 18)
+	}
+
+	f.SetPanes(sheet, &excelize.Panes{
+		Freeze: true, Split: false, XSplit: 0, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft",
+	})
+	f.SetActiveSheet(0)
+
+	if err := f.SaveAs(destPath); err != nil {
+		return fmt.Errorf("save excel: %w", err)
+	}
+	return nil
 }
 
 // ImportInventoryJSON opens an open dialog and merges JSON devices into the inventory.
@@ -1211,19 +1367,8 @@ func (a *App) resultToDevice(r snmp.ScanResult, credID, snmpVersion string) mode
 	}
 }
 
-// ExportScanToExcel exports scan results to an Excel file
-func (a *App) ExportScanToExcel(deviceIDs []string) (string, error) {
-	destPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Exporter le scan vers Excel",
-		DefaultFilename: fmt.Sprintf("scan_%s.xlsx", time.Now().Format("20060102_150405")),
-		Filters: []runtime.FileFilter{
-			{DisplayName: "Fichier Excel (*.xlsx)", Pattern: "*.xlsx"},
-		},
-	})
-	if err != nil || destPath == "" {
-		return "", err
-	}
-
+// ExportScan exports scan results in the requested format: "json", "csv" or "xlsx".
+func (a *App) ExportScan(format string, deviceIDs []string) (string, error) {
 	var devices []models.Device
 	if len(deviceIDs) > 0 {
 		db.DB.Where("id IN ?", deviceIDs).Order("ip").Find(&devices)
@@ -1231,66 +1376,75 @@ func (a *App) ExportScanToExcel(deviceIDs []string) (string, error) {
 		db.DB.Order("ip").Find(&devices)
 	}
 
-	f := excelize.NewFile()
-	defer f.Close()
+	stamp := time.Now().Format("20060102_150405")
+	baseName := fmt.Sprintf("scan_%s", stamp)
 
-	sheet := "Scan réseau"
-	f.SetSheetName("Sheet1", sheet)
-
-	// Styles
-	headerStyle, _ := f.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Color: "FFFFFF", Size: 11},
-		Fill:      excelize.Fill{Type: "pattern", Color: []string{"1E3A5F"}, Pattern: 1},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: false},
-		Border: []excelize.Border{
-			{Type: "bottom", Color: "4472C4", Style: 2},
-		},
-	})
-	evenStyle, _ := f.NewStyle(&excelize.Style{
-		Fill: excelize.Fill{Type: "pattern", Color: []string{"EBF0FA"}, Pattern: 1},
-		Font: &excelize.Font{Size: 10},
-		Border: []excelize.Border{
-			{Type: "left", Color: "D0D8EC", Style: 1},
-			{Type: "right", Color: "D0D8EC", Style: 1},
-		},
-	})
-	oddStyle, _ := f.NewStyle(&excelize.Style{
-		Fill: excelize.Fill{Type: "pattern", Color: []string{"FFFFFF"}, Pattern: 1},
-		Font: &excelize.Font{Size: 10},
-		Border: []excelize.Border{
-			{Type: "left", Color: "D0D8EC", Style: 1},
-			{Type: "right", Color: "D0D8EC", Style: 1},
-		},
-	})
-	ipStyle, _ := f.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Color: "1F4E79", Size: 10, Family: "Courier New"},
-		Alignment: &excelize.Alignment{Horizontal: "left"},
-	})
-
-	// Headers
-	headers := []string{"#", "Adresse IP", "Hostname", "Adresse MAC", "Fabricant", "Modèle", "Version Firmware", "Uptime", "Location", "Découvert le"}
-	for i, h := range headers {
-		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
-		f.SetCellValue(sheet, cell, h)
-		f.SetCellStyle(sheet, cell, cell, headerStyle)
-	}
-
-	// Column widths
-	colWidths := []float64{5, 16, 22, 20, 14, 18, 18, 12, 22, 22}
-	cols := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}
-	for i, col := range cols {
-		f.SetColWidth(sheet, col, col, colWidths[i])
-	}
-	f.SetRowHeight(sheet, 1, 22)
-
-	// Data rows
-	for i, d := range devices {
-		row := i + 2
-		style := oddStyle
-		if i%2 == 0 {
-			style = evenStyle
+	switch strings.ToLower(format) {
+	case "csv":
+		savePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+			Title:           "Exporter le scan en CSV",
+			DefaultFilename: baseName + ".csv",
+			Filters:         []runtime.FileFilter{{DisplayName: "CSV (*.csv)", Pattern: "*.csv"}},
+		})
+		if err != nil || savePath == "" {
+			return "", err
 		}
+		if err := a.writeScanCSV(savePath, devices); err != nil {
+			return "", err
+		}
+		logger.AuditAction(a.ctx, "export_csv", "scan", savePath,
+			fmt.Sprintf(`{"devices":%d}`, len(devices)), "success", 0)
+		return savePath, nil
+	case "xlsx":
+		savePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+			Title:           "Exporter le scan vers Excel",
+			DefaultFilename: baseName + ".xlsx",
+			Filters:         []runtime.FileFilter{{DisplayName: "Fichier Excel (*.xlsx)", Pattern: "*.xlsx"}},
+		})
+		if err != nil || savePath == "" {
+			return "", err
+		}
+		if err := a.writeScanXLSX(savePath, devices); err != nil {
+			return "", err
+		}
+		logger.AuditAction(a.ctx, "export_excel", "scan", savePath,
+			fmt.Sprintf(`{"devices":%d}`, len(devices)), "success", 0)
+		return savePath, nil
+	default:
+		savePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+			Title:           "Exporter le scan en JSON",
+			DefaultFilename: baseName + ".json",
+			Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+		})
+		if err != nil || savePath == "" {
+			return "", err
+		}
+		data, err := json.MarshalIndent(devices, "", "  ")
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(savePath, data, 0644); err != nil {
+			return "", err
+		}
+		logger.AuditAction(a.ctx, "export_json", "scan", savePath,
+			fmt.Sprintf(`{"devices":%d}`, len(devices)), "success", 0)
+		return savePath, nil
+	}
+}
 
+func (a *App) writeScanCSV(destPath string, devices []models.Device) error {
+	f, err := os.Create(destPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w := csv.NewWriter(f)
+	defer w.Flush()
+	headers := []string{"Adresse IP", "Hostname", "Adresse MAC", "Fabricant", "Modèle", "Version Firmware", "Uptime", "Location", "Découvert le"}
+	if err := w.Write(headers); err != nil {
+		return err
+	}
+	for _, d := range devices {
 		uptime := ""
 		if d.UptimeSeconds > 0 {
 			days := d.UptimeSeconds / 86400
@@ -1302,29 +1456,86 @@ func (a *App) ExportScanToExcel(deviceIDs []string) (string, error) {
 				uptime = fmt.Sprintf("%dh%02dm", hours, minutes)
 			}
 		}
-
 		lastSeen := ""
 		if d.LastSeenAt != nil {
 			lastSeen = d.LastSeenAt.Format("02/01/2006 15:04")
 		}
-
-		values := []interface{}{
-			i + 1,
-			d.IP,
-			d.Hostname,
-			d.MACAddress,
-			d.Vendor,
-			d.Model,
-			d.OSVersion,
-			uptime,
-			d.Location,
-			lastSeen,
+		record := []string{d.IP, d.Hostname, d.MACAddress, d.Vendor, d.Model, d.OSVersion, uptime, d.Location, lastSeen}
+		if err := w.Write(record); err != nil {
+			return err
 		}
+	}
+	return nil
+}
 
+func (a *App) writeScanXLSX(destPath string, devices []models.Device) error {
+	f := excelize.NewFile()
+	defer f.Close()
+
+	sheet := "Scan réseau"
+	f.SetSheetName("Sheet1", sheet)
+
+	headerStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Color: "FFFFFF", Size: 11},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"1E3A5F"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: false},
+		Border:    []excelize.Border{{Type: "bottom", Color: "4472C4", Style: 2}},
+	})
+	evenStyle, _ := f.NewStyle(&excelize.Style{
+		Fill:   excelize.Fill{Type: "pattern", Color: []string{"EBF0FA"}, Pattern: 1},
+		Font:   &excelize.Font{Size: 10},
+		Border: []excelize.Border{{Type: "left", Color: "D0D8EC", Style: 1}, {Type: "right", Color: "D0D8EC", Style: 1}},
+	})
+	oddStyle, _ := f.NewStyle(&excelize.Style{
+		Fill:   excelize.Fill{Type: "pattern", Color: []string{"FFFFFF"}, Pattern: 1},
+		Font:   &excelize.Font{Size: 10},
+		Border: []excelize.Border{{Type: "left", Color: "D0D8EC", Style: 1}, {Type: "right", Color: "D0D8EC", Style: 1}},
+	})
+	ipStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Color: "1F4E79", Size: 10, Family: "Courier New"},
+		Alignment: &excelize.Alignment{Horizontal: "left"},
+	})
+
+	headers := []string{"#", "Adresse IP", "Hostname", "Adresse MAC", "Fabricant", "Modèle", "Version Firmware", "Uptime", "Location", "Découvert le"}
+	for i, h := range headers {
+		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		f.SetCellValue(sheet, cell, h)
+		f.SetCellStyle(sheet, cell, cell, headerStyle)
+	}
+
+	colWidths := []float64{5, 16, 22, 20, 14, 18, 18, 12, 22, 22}
+	cols := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}
+	for i, col := range cols {
+		f.SetColWidth(sheet, col, col, colWidths[i])
+	}
+	f.SetRowHeight(sheet, 1, 22)
+
+	for i, d := range devices {
+		row := i + 2
+		style := oddStyle
+		if i%2 == 0 {
+			style = evenStyle
+		}
+		uptime := ""
+		if d.UptimeSeconds > 0 {
+			days := d.UptimeSeconds / 86400
+			hours := (d.UptimeSeconds % 86400) / 3600
+			minutes := (d.UptimeSeconds % 3600) / 60
+			if days > 0 {
+				uptime = fmt.Sprintf("%dj %dh%02dm", days, hours, minutes)
+			} else {
+				uptime = fmt.Sprintf("%dh%02dm", hours, minutes)
+			}
+		}
+		lastSeen := ""
+		if d.LastSeenAt != nil {
+			lastSeen = d.LastSeenAt.Format("02/01/2006 15:04")
+		}
+		values := []interface{}{i + 1, d.IP, d.Hostname, d.MACAddress, d.Vendor, d.Model, d.OSVersion, uptime, d.Location, lastSeen}
 		for j, v := range values {
 			cell, _ := excelize.CoordinatesToCellName(j+1, row)
 			f.SetCellValue(sheet, cell, v)
-			if j == 1 { // IP column
+			if j == 1 {
 				f.SetCellStyle(sheet, cell, cell, ipStyle)
 			} else {
 				f.SetCellStyle(sheet, cell, cell, style)
@@ -1333,17 +1544,10 @@ func (a *App) ExportScanToExcel(deviceIDs []string) (string, error) {
 		f.SetRowHeight(sheet, row, 18)
 	}
 
-	// Freeze header row
 	f.SetPanes(sheet, &excelize.Panes{
-		Freeze:      true,
-		Split:       false,
-		XSplit:      0,
-		YSplit:      1,
-		TopLeftCell: "A2",
-		ActivePane:  "bottomLeft",
+		Freeze: true, Split: false, XSplit: 0, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft",
 	})
 
-	// Summary sheet
 	summarySheet := "Résumé"
 	f.NewSheet(summarySheet)
 	summaryStyle, _ := f.NewStyle(&excelize.Style{
@@ -1356,7 +1560,6 @@ func (a *App) ExportScanToExcel(deviceIDs []string) (string, error) {
 	f.SetCellValue(summarySheet, "A4", "Total équipements")
 	f.SetCellValue(summarySheet, "B4", len(devices))
 
-	// Count vendors
 	vendorCount := map[string]int{}
 	for _, d := range devices {
 		v := d.Vendor
@@ -1379,13 +1582,9 @@ func (a *App) ExportScanToExcel(deviceIDs []string) (string, error) {
 	f.SetActiveSheet(0)
 
 	if err := f.SaveAs(destPath); err != nil {
-		return "", fmt.Errorf("save excel: %w", err)
+		return fmt.Errorf("save excel: %w", err)
 	}
-
-	logger.AuditAction(a.ctx, "export_excel", "scan", destPath,
-		fmt.Sprintf(`{"devices":%d}`, len(devices)), "success", 0)
-
-	return destPath, nil
+	return nil
 }
 
 // ─────────────────────────────────────────────

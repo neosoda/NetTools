@@ -111,6 +111,7 @@ export default function InventoryPage() {
   const [confirmClear, setConfirmClear] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null)
+  const [exportFormat, setExportFormat] = useState<'json' | 'csv' | 'xlsx'>('json')
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([])
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
 
@@ -212,7 +213,7 @@ export default function InventoryPage() {
 
   const handleExport = async () => {
     try {
-      await backend.ExportInventoryJSON()
+      await backend.ExportInventory(exportFormat)
     } catch (e: any) {
       toast('Erreur export: ' + e, 'error')
     }
@@ -570,9 +571,21 @@ export default function InventoryPage() {
             <Button variant="ghost" onClick={handleImport} title="Importer inventaire (JSON)">
               <Upload className="w-4 h-4 text-blue-400" />
             </Button>
-            <Button variant="ghost" onClick={handleExport} title="Exporter inventaire (JSON)" disabled={(devices as Device[]).length === 0}>
-              <Download className="w-4 h-4 text-emerald-400" />
-            </Button>
+            <div className="flex items-center gap-1">
+              <select
+                value={exportFormat}
+                onChange={e => setExportFormat(e.target.value as 'json' | 'csv' | 'xlsx')}
+                className="appearance-none bg-slate-900/60 border border-slate-700/60 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 cursor-pointer"
+                title="Format d'export"
+              >
+                <option value="json">JSON</option>
+                <option value="csv">CSV</option>
+                <option value="xlsx">Excel</option>
+              </select>
+              <Button variant="ghost" onClick={handleExport} title={`Exporter l'inventaire (${exportFormat.toUpperCase()})`} disabled={(devices as Device[]).length === 0}>
+                <Download className="w-4 h-4 text-emerald-400" />
+              </Button>
+            </div>
             {!confirmClear ? (
               <Button variant="ghost" onClick={() => setConfirmClear(true)} title="Vider l'inventaire">
                 <Eraser className="w-4 h-4 text-red-400" />
