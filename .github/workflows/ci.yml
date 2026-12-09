@@ -136,3 +136,36 @@ jobs:
         run: python tools/check_docs.py
       - name: Verify generated notices are committed
         run: git diff --exit-code -- Notice_NetTools_page.html tools/notice_rendered.html
+
+  dependabot-automerge:
+    name: Auto-merge Dependabot minor/patch updates
+    # Runs only after every job above succeeded, so a PR can never be merged
+    # with a red check. Major updates, golang.org/x/* and GitHub Actions bumps
+    # are not in a "*-minor-patch" group and stay manual.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.head_ref, '-minor-patch')
+    needs: [validate, dependency-security, secrets, licenses, documentation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Refuse unexpected file changes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          unexpected=$(gh pr diff "$PR_URL" --name-only | grep -Ev '^(go\.mod|go\.sum|frontend/package\.json|frontend/package-lock\.json)$' || true)
+          if [ -n "$unexpected" ]; then
+            echo "Not auto-merging, unexpected files changed:" && echo "$unexpected"
+            exit 1
+          fi
+      - name: Squash-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --squash "$PR_URL"
