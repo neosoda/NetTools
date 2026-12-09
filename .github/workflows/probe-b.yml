@@ -1,0 +1,8 @@
+name: probe-b-pinned-checkout
+on: [pull_request, workflow_dispatch]
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: echo probe-b
