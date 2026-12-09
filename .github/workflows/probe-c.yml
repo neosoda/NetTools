@@ -1,7 +1,0 @@
-name: probe-c-windows-echo
-on: [pull_request, workflow_dispatch]
-jobs:
-  c:
-    runs-on: windows-latest
-    steps:
-      - run: echo probe-c
