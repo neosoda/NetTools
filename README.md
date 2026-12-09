@@ -126,14 +126,14 @@ NetTools utilise **Go 1.26**, **Wails v2**, **React 19**, **TypeScript**, **Vite
 
 <br />
 
-**Environnement :** Go avec toolchain `1.26.12`, Node.js `22.22+` (CI sous Node 24), Wails CLI `2.17.0`. Le développement desktop et le packaging visent Windows.
+**Environnement :** Go avec toolchain `1.26.12`, Node.js `22.22+` (CI sous Node 24), Wails CLI `2.17.1`. Le développement desktop et le packaging visent Windows.
 
 ```bash
 git clone https://github.com/neosoda/NetTools.git
 cd NetTools
 
 go mod download
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.0
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 npm ci --prefix frontend --legacy-peer-deps
 
 npm run dev
