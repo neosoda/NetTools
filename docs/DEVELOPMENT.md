@@ -4,7 +4,7 @@
 
 | Composant | Référence |
 | --- | --- |
-| Go | Toolchain 1.26.10, directive minimale 1.26 dans `go.mod` |
+| Go | Toolchain 1.26.12, directive minimale 1.26 dans `go.mod` |
 | Node.js | 22.22+ ; Node 24 utilisé dans la CI |
 | Wails | CLI et module 2.17.0 |
 | Produit Windows | Windows 10/11 x64, WebView2 Runtime |
