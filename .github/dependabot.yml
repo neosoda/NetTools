@@ -1,14 +1,54 @@
 version: 2
+
+# One grouped minor/patch PR per ecosystem and week instead of one PR per
+# dependency. Major updates stay individual PRs and are merged by hand. Only
+# the "*-minor-patch" groups are eligible for the auto-merge job in ci.yml.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+        # golang.org/x/* is v0: a minor bump may be breaking (x/crypto dropped
+        # ssh-dss host keys in 0.59), so those PRs are reviewed by hand.
+        exclude-patterns:
+          - "golang.org/x/*"
+
   - package-ecosystem: npm
     directory: /frontend
     schedule:
       interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      github-actions:
+        patterns: ["*"]
