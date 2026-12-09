@@ -8,6 +8,8 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
+## [1.8.1] - 2026-12-09
+
 ### Sécurité et dépendances
 - Mises à jour : `golang.org/x/crypto` 0.60.0, `golang.org/x/net` 0.63.0, `gosnmp` 1.47.0, `excelize` 2.11.1, Wails 2.17.1, `react-router` 8.5.1, TypeScript 7 ; toolchain Go 1.26.12 (correctif `net/http` GO-2026-6859).
 - **Compatibilité SSH** : `golang.org/x/crypto` ne prend plus en charge les clés d'hôte DSA (`ssh-dss`). Les équipements très anciens qui n'annoncent que ce type de clé d'hôte ne pourront plus être joints ; les échanges de clés et chiffrements hérités du produit (DH group1/14-sha1, CBC, 3DES) restent disponibles.
