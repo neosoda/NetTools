@@ -12,7 +12,7 @@ Découverte SNMP · Inventaire multi-sites · Backups SSH · Audit de configurat
 [![Release](https://img.shields.io/github/v/release/neosoda/NetTools?style=for-the-badge&label=VERSION&color=20b2aa)](https://github.com/neosoda/NetTools/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/neosoda/NetTools/ci.yml?branch=master&style=for-the-badge&label=BUILD&color=2563eb)](https://github.com/neosoda/NetTools/actions/workflows/ci.yml)
 [![Licence](https://img.shields.io/badge/LICENCE-Apache%202.0-64748b?style=for-the-badge)](LICENSE)
-[![Windows](https://img.shields.io/badge/WINDOWS-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](#installation)
+[![Windows](https://img.shields.io/badge/WINDOWS-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](#-installation)
 
 <br />
 
@@ -126,14 +126,14 @@ NetTools utilise **Go 1.26**, **Wails v2**, **React 19**, **TypeScript**, **Vite
 
 <br />
 
-**Environnement :** Go avec toolchain `1.26.10`, Node.js `22.22+` (CI sous Node 24), Wails CLI `2.17.0`. Le développement desktop et le packaging visent Windows.
+**Environnement :** Go avec toolchain `1.26.12`, Node.js `22.22+` (CI sous Node 24), Wails CLI `2.17.1`. Le développement desktop et le packaging visent Windows.
 
 ```bash
 git clone https://github.com/neosoda/NetTools.git
 cd NetTools
 
 go mod download
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.0
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 npm ci --prefix frontend --legacy-peer-deps
 
 npm run dev
