@@ -39,7 +39,7 @@ export function ExportBackupsZip(arg1:Array<string>):Promise<string>;
 
 export function ExportDiffHTML(arg1:main.DiffRequest,arg2:string,arg3:string):Promise<string>;
 
-export function ExportInventory(arg1:string):Promise<void>;
+export function ExportInventory(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function ExportScan(arg1:string,arg2:Array<string>):Promise<string>;
 

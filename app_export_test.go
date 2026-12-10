@@ -2,9 +2,12 @@ package main
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
 
+	"github.com/glebarez/sqlite"
 	"github.com/xuri/excelize/v2"
+	"gorm.io/gorm"
 
 	"nettools/internal/db/models"
 )
@@ -41,5 +44,57 @@ func TestWriteDevicesXLSXRoundTrip(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("first data row %v does not contain the device IP", rows[1])
+	}
+}
+
+func TestInventoryExportDevicesSelection(t *testing.T) {
+	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "export.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := database.AutoMigrate(&models.Device{}); err != nil {
+		t.Fatal(err)
+	}
+	devices := []models.Device{
+		{ID: "a", IP: "192.0.2.10", Hostname: "sw-a"},
+		{ID: "b", IP: "192.0.2.11", Hostname: "sw-b"},
+		{ID: "c", IP: "192.0.2.12", Hostname: "sw-c"},
+	}
+	if err := database.Create(&devices).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		ids  []string
+		want []string
+	}{
+		{name: "all", want: []string{"a", "b", "c"}},
+		{name: "empty selection", ids: []string{}, want: []string{"a", "b", "c"}},
+		{name: "one device", ids: []string{"b"}, want: []string{"b"}},
+		{name: "multiple devices", ids: []string{"c", "a"}, want: []string{"a", "c"}},
+		{name: "duplicates", ids: []string{"a", "a"}, want: []string{"a"}},
+		{name: "unknown selection", ids: []string{"missing"}, want: []string{}},
+		{name: "partially stale selection", ids: []string{"missing", "b"}, want: []string{"b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := inventoryExportDevices(database, tt.ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := make([]string, 0, len(got))
+			for _, device := range got {
+				ids = append(ids, device.ID)
+			}
+			if !reflect.DeepEqual(ids, tt.want) {
+				t.Fatalf("export IDs = %v, want %v", ids, tt.want)
+			}
+		})
 	}
 }
