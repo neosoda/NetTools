@@ -416,12 +416,27 @@ func (a *App) ClearInventory() error {
 	return nil
 }
 
-// ExportInventory opens a save dialog and writes the current inventory in the
-// requested format: "json", "csv" or "xlsx".
-func (a *App) ExportInventory(format string) error {
-	var devices []models.Device
-	if err := db.DB.Order("hostname, ip").Find(&devices).Error; err != nil {
+// inventoryExportDevices returns the selected devices, or the entire inventory
+// when no device IDs are supplied.
+func inventoryExportDevices(database *gorm.DB, deviceIDs []string) ([]models.Device, error) {
+	devices := make([]models.Device, 0)
+	query := database.Order("hostname, ip")
+	if len(deviceIDs) > 0 {
+		query = query.Where("id IN ?", deviceIDs)
+	}
+	err := query.Find(&devices).Error
+	return devices, err
+}
+
+// ExportInventory opens a save dialog and writes the selected inventory in the
+// requested format: "json", "csv" or "xlsx". An empty selection exports all.
+func (a *App) ExportInventory(format string, deviceIDs []string) error {
+	devices, err := inventoryExportDevices(db.DB, deviceIDs)
+	if err != nil {
 		return err
+	}
+	if len(deviceIDs) > 0 && len(devices) == 0 {
+		return errors.New("aucun équipement sélectionné disponible pour l'export")
 	}
 
 	switch strings.ToLower(format) {

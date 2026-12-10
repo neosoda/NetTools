@@ -213,7 +213,7 @@ export default function InventoryPage() {
 
   const handleExport = async () => {
     try {
-      await backend.ExportInventory(exportFormat)
+      await backend.ExportInventory(exportFormat, selectedDeviceIds)
     } catch (e: any) {
       toast('Erreur export: ' + e, 'error')
     }
@@ -582,8 +582,9 @@ export default function InventoryPage() {
                 <option value="csv">CSV</option>
                 <option value="xlsx">Excel</option>
               </select>
-              <Button variant="ghost" onClick={handleExport} title={`Exporter l'inventaire (${exportFormat.toUpperCase()})`} disabled={(devices as Device[]).length === 0}>
+              <Button variant="ghost" onClick={handleExport} title={`${selectedDeviceIds.length > 0 ? `Exporter les ${selectedDeviceIds.length} équipements sélectionnés` : "Exporter tout l'inventaire"} (${exportFormat.toUpperCase()})`} disabled={isLoading || isError || (devices as Device[]).length === 0}>
                 <Download className="w-4 h-4 text-emerald-400" />
+                {selectedDeviceIds.length > 0 ? `Exporter (${selectedDeviceIds.length})` : 'Exporter tout'}
               </Button>
             </div>
             {!confirmClear ? (

@@ -66,8 +66,8 @@ export function ExportDiffHTML(arg1, arg2, arg3) {
   return window['go']['main']['App']['ExportDiffHTML'](arg1, arg2, arg3);
 }
 
-export function ExportInventory(arg1) {
-  return window['go']['main']['App']['ExportInventory'](arg1);
+export function ExportInventory(arg1, arg2) {
+  return window['go']['main']['App']['ExportInventory'](arg1, arg2);
 }
 
 export function ExportScan(arg1, arg2) {
