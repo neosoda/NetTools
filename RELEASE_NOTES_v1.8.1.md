@@ -1,6 +1,12 @@
 # NetTools v1.8.1 — Notes de release
 
-Version de maintenance de NetTools pour Windows 10 et 11 x64. Aucune nouvelle fonctionnalité : mises à jour de sécurité et de dépendances.
+Version de maintenance de NetTools pour Windows 10 et 11 x64 : export sélectif de l'inventaire, mises à jour de sécurité et de dépendances.
+
+## Inventaire
+
+- Export JSON, CSV et Excel limité aux équipements cochés, qu'ils appartiennent à un ou plusieurs groupes.
+- Sans sélection, le bouton « Exporter tout » conserve l'export complet de l'inventaire.
+- Le bouton indique le nombre d'équipements sélectionnés.
 
 ## Sécurité et dépendances
 

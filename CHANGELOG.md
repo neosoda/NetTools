@@ -8,7 +8,10 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
-## [1.8.1] - 2026-12-09
+## [1.8.1] - 2026-12-10
+
+### Corrections
+- Export de l'inventaire limité aux équipements sélectionnés (un ou plusieurs groupes, ou sélection individuelle) en JSON, CSV et Excel. Sans sélection, l'export reste intégral.
 
 ### Sécurité et dépendances
 - Mises à jour : `golang.org/x/crypto` 0.60.0, `golang.org/x/net` 0.63.0, `gosnmp` 1.47.0, `excelize` 2.11.1, Wails 2.17.1, `react-router` 8.5.1, TypeScript 7 ; toolchain Go 1.26.12 (correctif `net/http` GO-2026-6859).
