@@ -148,8 +148,8 @@ func (s *Server) mcpDispatch(ctx context.Context, p *Principal, req rpcRequest, 
 				"resources": map[string]any{"listChanged": false, "subscribe": false},
 				"prompts":   map[string]any{"listChanged": false},
 			},
-			"serverInfo":      map[string]any{"name": "nettools", "title": "NetTools", "version": s.opts.Version},
-			"instructions":    mcpInstructions,
+			"serverInfo":   map[string]any{"name": "nettools", "title": "NetTools", "version": s.opts.Version},
+			"instructions": mcpInstructions,
 		}
 	case "ping":
 		resp.Result = map[string]any{}

@@ -158,7 +158,9 @@ func (s *Server) extendConfirmation(token string) {
 }
 
 // Approvals lists confirmations (all of them, for the local administrator).
-func (s *Server) Approvals(status string) []Confirmation { return s.store.listConfirmations("", status) }
+func (s *Server) Approvals(status string) []Confirmation {
+	return s.store.listConfirmations("", status)
+}
 
 // ApprovalInput identifies a confirmation token.
 type ApprovalInput struct {

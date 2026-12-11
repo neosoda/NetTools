@@ -52,9 +52,9 @@ type JobView struct {
 	// ResultTruncated reports a result too large to be kept in the history.
 	ResultTruncated bool `json:"result_truncated,omitempty"`
 	// Persisted is true when the job comes from the history (no live events).
-	Persisted bool `json:"persisted,omitempty"`
-	Error      *Error     `json:"error,omitempty"`
-	Links      JobLinks   `json:"links"`
+	Persisted bool     `json:"persisted,omitempty"`
+	Error     *Error   `json:"error,omitempty"`
+	Links     JobLinks `json:"links"`
 }
 
 // JobLinks helps clients navigate without building URLs.

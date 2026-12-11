@@ -114,10 +114,10 @@ func (s *KeyStore) Create(req CreateKeyRequest) (*CreatedKey, error) {
 	}
 	groupsJSON, _ := json.Marshal(groups)
 	key := models.APIKey{
-		ID:            uuid.NewString(),
-		Name:          strings.TrimSpace(req.Name),
-		Prefix:        prefix,
-		Hash:          hashKey(clear),
+		ID:              uuid.NewString(),
+		Name:            strings.TrimSpace(req.Name),
+		Prefix:          prefix,
+		Hash:            hashKey(clear),
 		Scopes:          string(scopesJSON),
 		AllowedGroups:   string(groupsJSON),
 		RequireApproval: req.RequireApproval,

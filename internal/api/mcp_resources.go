@@ -31,7 +31,7 @@ var mcpStaticResources = []mcpResource{
 
 type mcpTemplate struct {
 	Template, Name, Title, Description, OpID, Param, Suffix string
-	Prefix                                                 string
+	Prefix                                                  string
 }
 
 var mcpTemplates = []mcpTemplate{
@@ -190,7 +190,7 @@ Règles impératives : ne jamais exécuter sans accord humain explicite, ne jama
 4. Seulement après son accord, répète exactement le même appel avec confirm=<confirmation_token>. Si approval_required=true, attends que approvals_get renvoie status=ready.
 5. Vérifie le résultat (jobs_get, nouvelle sauvegarde, backups_compare) et propose un retour arrière si nécessaire.`},
 	{Name: "investigate_job", Title: "Analyser une tâche", Description: "Expliquer le résultat ou l'échec d'une tâche NetTools.",
-		Args: []mcpPromptArg{{"job_id", "Identifiant de la tâche", true}},
+		Args:     []mcpPromptArg{{"job_id", "Identifiant de la tâche", true}},
 		Template: `Analyse la tâche {{job_id}} : appelle jobs_get (include_events=true), explique son statut, les équipements en échec et leurs causes, puis propose les prochaines étapes. Une tâche « interrupted » a été coupée par un redémarrage : son résultat est inconnu, ne la relance pas sans vérification.`},
 }
 
