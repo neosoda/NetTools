@@ -263,6 +263,26 @@ type ConnectParams struct {
 	Diagnostic func(Diagnostic) // Optional metadata-only observer; enabled for backups.
 }
 
+// deviceAlgorithms keeps the legacy ciphers and key exchanges that older
+// network devices still require.
+func deviceAlgorithms() ssh.Config {
+	return ssh.Config{
+		// Support older network devices with legacy ciphers/KEX
+		KeyExchanges: []string{
+			"curve25519-sha256", "curve25519-sha256@libssh.org",
+			"ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
+			"diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1",
+			"diffie-hellman-group1-sha1",
+		},
+		Ciphers: []string{
+			"aes128-gcm@openssh.com", "aes256-gcm@openssh.com",
+			"chacha20-poly1305@openssh.com",
+			"aes128-ctr", "aes192-ctr", "aes256-ctr",
+			"aes128-cbc", "aes256-cbc", "3des-cbc",
+		},
+	}
+}
+
 func Connect(ctx context.Context, p ConnectParams) (*Session, error) {
 	start := time.Now()
 	if p.Timeout == 0 {
@@ -298,21 +318,7 @@ func Connect(ctx context.Context, p ConnectParams) (*Session, error) {
 		Auth:            authMethods,
 		HostKeyCallback: hostKeyCallback,
 		Timeout:         p.Timeout,
-		Config: ssh.Config{
-			// Support older network devices with legacy ciphers/KEX
-			KeyExchanges: []string{
-				"curve25519-sha256", "curve25519-sha256@libssh.org",
-				"ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
-				"diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1",
-				"diffie-hellman-group1-sha1",
-			},
-			Ciphers: []string{
-				"aes128-gcm@openssh.com", "aes256-gcm@openssh.com",
-				"chacha20-poly1305@openssh.com",
-				"aes128-ctr", "aes192-ctr", "aes256-ctr",
-				"aes128-cbc", "aes256-cbc", "3des-cbc",
-			},
-		},
+		Config:          deviceAlgorithms(),
 	}
 
 	addr := fmt.Sprintf("%s:%d", p.Host, p.Port)

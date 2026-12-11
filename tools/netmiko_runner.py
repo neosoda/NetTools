@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import json
+import os
 import sys
+import tempfile
 from typing import Any
 
 
@@ -20,6 +22,7 @@ def main() -> int:
         return 2
 
     conn = None
+    known_hosts = ""
     try:
         device = payload.get("device", {})
         timeout_s = int(payload.get("timeout_seconds", 60))
@@ -38,6 +41,22 @@ def main() -> int:
             "global_delay_factor": global_delay_factor,
             "fast_cli": False,
         }
+
+        # NetTools verified the host key before starting this gateway: refuse
+        # any other key (interception between the check and this connection).
+        host_key = (device.get("host_key") or "").strip()
+        if host_key:
+            fd, known_hosts = tempfile.mkstemp(prefix="nettools-known-hosts-")
+            port = connect_params["port"]
+            name = connect_params["host"] if port == 22 else f"[{connect_params['host']}]:{port}"
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(f"{name} {host_key}\n")
+            connect_params.update(
+                ssh_strict=True,
+                system_host_keys=False,
+                alt_host_keys=True,
+                alt_key_file=known_hosts,
+            )
 
         conn = ConnectHandler(**connect_params)
 
@@ -111,6 +130,11 @@ def main() -> int:
             try:
                 conn.disconnect()
             except Exception:  # noqa: BLE001
+                pass
+        if known_hosts:
+            try:
+                os.remove(known_hosts)
+            except OSError:
                 pass
 
 
