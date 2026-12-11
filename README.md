@@ -16,7 +16,7 @@ Découverte SNMP · Inventaire multi-sites · Backups SSH · Audit de configurat
 
 <br />
 
-### [⬇️ Télécharger NetTools](https://github.com/neosoda/NetTools/releases/latest) · [📘 Guide utilisateur](NOTICE.md) · [🛠️ Documentation](docs/README.md) · [✨ Nouveautés](RELEASE_NOTES_v1.9.0.md)
+### [⬇️ Télécharger NetTools](https://github.com/neosoda/NetTools/releases/latest) · [📘 Guide utilisateur](NOTICE.md) · [🛠️ Documentation](docs/README.md) · [✨ Nouveautés](RELEASE_NOTES_v1.9.1.md)
 
 <sub>Application desktop open source · Go + Wails + React · Données locales · Aucun compte cloud requis</sub>
 
@@ -70,7 +70,7 @@ flowchart LR
 
 **Cas d'usage :** avant une maintenance, réalisez une sauvegarde ; après l'intervention, récupérez la nouvelle configuration et comparez les deux états. Pour une revue de sécurité, partez d'une sauvegarde exploitable et examinez chaque preuve d'audit.
 
-### 🆕 Ce qu'apporte la v1.9.0
+### 🆕 Ce qu'apporte la v1.9
 
 | Nouveauté | En pratique |
 |---|---|
@@ -78,14 +78,14 @@ flowchart LR
 | **Service Windows** | `NetTools.exe --service install` : démarrage automatique, l'interface se connecte au service. |
 | **Agents IA** | Opérations classées observation, diagnostic ou modification, avec simulation (`dry_run`) avant confirmation. |
 
-[Lire les notes de version complètes →](RELEASE_NOTES_v1.9.0.md) · [Voir toutes les versions →](https://github.com/neosoda/NetTools/releases)
+[Lire les notes de version complètes de la v1.9.0 →](RELEASE_NOTES_v1.9.0.md) · [Voir toutes les versions →](https://github.com/neosoda/NetTools/releases)
 
 ## 🚀 Installation
 
 **Prérequis :** Windows **10/11 64 bits** avec [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (généralement déjà installé).
 
 1. Ouvrez la page [**Dernière version de NetTools**](https://github.com/neosoda/NetTools/releases/latest).
-2. Téléchargez l'exécutable et son fichier `.sha256` (ex. `NetTools-1.9.0.exe` et `NetTools-1.9.0.exe.sha256`). Les anciennes releases peuvent encore proposer `NetTools.exe`.
+2. Téléchargez l'exécutable et son fichier `.sha256` (ex. `NetTools-1.9.1.exe` et `NetTools-1.9.1.exe.sha256`). Les anciennes releases peuvent encore proposer `NetTools.exe`.
 3. Vérifiez l'empreinte depuis PowerShell :
 
    ```powershell
