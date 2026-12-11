@@ -12,6 +12,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ### Ajouts — autonomie et exploitation
 - **Service Windows** : `NetTools.exe --service install|start|stop|status|uninstall`. Le service démarre automatiquement (démarrage différé) sous `NT AUTHORITY\LocalService`, se relance de façon contrôlée après incident (3 tentatives) et stocke ses données dans `%ProgramData%\NetTools` (ACL restreintes). La clé d'administration est affichée une seule fois. Voir [docs/api/SERVICE.md](docs/api/SERVICE.md).
+- **Reprise des données de bureau dans le service** : `--service install --import-from %APPDATA%\NetTools` copie inventaire, identifiants, sauvegardes, playbooks, tâches planifiées et clés d'hôte ; les identifiants sont re-chiffrés par DPAPI pour le compte du service à son premier démarrage.
 - **Un seul moteur par dossier de données** (verrou `engine.lock`) : l'interface, `--headless` et le service ne peuvent plus exécuter le planificateur en double. Un second `--headless` sort avec le code 3.
 - **Interface connectée au moteur existant** : lancée pendant qu'un service ou un moteur headless tourne, l'interface le pilote via l'API (écran de connexion, clé conservée chiffrée, événements relayés en temps réel, indicateur dans la barre latérale) au lieu d'en démarrer un second. Le mode de bureau autonome est inchangé.
 - **Persistance** : l'historique des tâches API, les clés d'idempotence et les confirmations sont enregistrés dans SQLite (WAL, `busy_timeout`, clés étrangères actives sur chaque connexion), avec une rétention configurable (`job_retention_days`, `job_retention_max`, `result_max_bytes`).
@@ -23,7 +24,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 - **Ressources MCP** (guide, état du moteur, inventaire, groupes, tâches, sauvegardes, approbations, modèles d'URI) et **prompts MCP** (diagnostic, audit, sauvegarde, changement contrôlé, analyse de tâche), soumis aux mêmes permissions que les outils.
 - **Intentions** `observation` / `diagnostic` / `modification` sur chaque opération (catalogue et descriptions MCP).
 - **Réponses économes** : résultats MCP en un seul bloc JSON compact, 50 éléments par défaut, projection `fields` sur les listes.
-- Validation de l'en-tête `MCP-Protocol-Version`. Interopérabilité vérifiée avec MCP Inspector (HTTP et stdio) et Claude Code.
+- Validation de l'en-tête `MCP-Protocol-Version`. Interopérabilité vérifiée sur le moteur réel avec Claude Code, Codex CLI, Gemini CLI, OpenCode (HTTP et stdio) et MCP Inspector.
 - Configurations prêtes à l'emploi pour Claude Code, Claude Desktop, Codex CLI, Gemini CLI et OpenCode ([docs/api/CLIENTS_IA.md](docs/api/CLIENTS_IA.md)), générées aussi par la page API.
 
 ### Sécurité
@@ -36,6 +37,9 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 - **Sorties d'équipements non fiables** : séquences ANSI et caractères de contrôle supprimés ; avertissement anti-injection de prompt pour les agents MCP.
 - Une redirection (`>`, `| redirect`, `| tee`, `| append`, `| save`…) n'est plus considérée comme une commande en lecture seule.
 - Les requêtes de navigateur d'une autre origine sont refusées par l'API locale.
+- **Périmètre réseau autorisé** (`allowed_networks`, page Paramètres) : l'API, MCP et les tâches planifiées ne peuvent viser que ces réseaux. Vide par défaut (aucune restriction).
+- **Chemins de stockage protégés** : `backup_dir` modifiable par l'API uniquement avec `api:admin`, jamais vers un partage UNC, un chemin relatif ou un dossier système.
+- **Netmiko** : la passerelle est épinglée sur la clé d'hôte SSH vérifiée par NetTools.
 
 ### Interface
 - **Page API repensée** : état du moteur et clients connectés, tâches en direct et historique (filtre « interrompues »), approbations, clés (option « approbation requise »), générateur de configuration des clients IA, autodiagnostic et clés d'hôte SSH, audit, configuration, documentation interactive.
@@ -61,7 +65,8 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ### Maintenance
 - Workflow GitHub Actions `release.yml` : publication automatique de la release Windows (exe versionné + SHA-256) lorsque la version de `wails.json` change sur `master`.
-- CI : test de fumée du service Windows (installation, démarrage, santé, refus d'un second moteur, arrêt, désinstallation).
+- CI : test de bout en bout du service Windows sur commutateurs simulés (import des données de bureau, LocalService, ACL, DPAPI, garde-fous, arrêt brutal et redémarrage automatique, démonstration PowerShell 5.1 et 7).
+- Tests de non-régression : parité interface/API/MCP, migration depuis une base 1.8.1, périmètre réseau, chemins de stockage, épinglage Netmiko.
 - Commutateur simulé enrichi : sortie piégée (`show logging`) et nouvelle clé d'hôte à chaque démarrage.
 
 ## [1.8.1] - 2026-12-10

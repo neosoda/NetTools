@@ -144,7 +144,8 @@ Total : 79 opérations, dont 38 en lecture, 23 en écriture, 7 en exécution et 
 | Tâches concurrentes interface / API | Un seul scan, une seule sauvegarde et un seul playbook à la fois, toutes origines confondues. L'API répond 409 si une tâche du même type tourne déjà. Annuler une tâche (`tasks.cancel`) arrête celle de l'interface comme celle de l'API. |
 | Interface et mode service simultanés | Un seul moteur par dossier de données (verrou). L'interface se connecte au moteur en place ; un second moteur est refusé. |
 | Ressources MCP | Lecture seule, sans abonnement (`subscribe`) ni notification de changement. |
-| Passerelle Netmiko (playbooks `executor: netmiko`) | Le processus Python externe ne bénéficie pas de la vérification des clés d'hôte de NetTools. Préférez l'exécuteur natif. |
+| Passerelle Netmiko (playbooks `executor: netmiko`) | Clé d'hôte vérifiée par NetTools avant le lancement, puis imposée à Netmiko (`known_hosts` temporaire). Nécessite `python3` et `netmiko` accessibles depuis le dossier de travail du moteur. |
+| Périmètre réseau | `allowed_networks` limite l'API, MCP et les tâches planifiées ; vide par défaut (aucune restriction, comme les versions précédentes). Les opérations asynchrones hors périmètre échouent dans la tâche (aucune connexion) au lieu d'un 403 immédiat ; `dry_run=true` renvoie le 403. |
 
 ## Résultats des tests
 
@@ -164,6 +165,13 @@ Tests automatisés (Go 1.26, `go test ./...`, également avec `-race` pour `inte
 | `internal/api` : `TestNoScopeEscalation`, `TestCrossOriginBrowserRequestsRejected` | Aucune création de clé plus puissante (`admin`, `*`, scope non détenu, joker) ; requête de navigateur d'une autre origine refusée. |
 | `internal/scheduler` : `TestOccurrenceExecutedOnce` | Deux planificateurs, six déclenchements concurrents de la même occurrence : une seule exécution. |
 | `internal/enginelock` | Verrou exclusif entre deux processus, libération à la sortie. |
+| `TestFunctionalParity` | Chaque méthode de l'interface et chaque opération figurent dans cette matrice, chaque opération citée existe, MCP expose toutes les opérations hors exclusions documentées. |
+| `TestAutomationNetworkScope` | Périmètre réseau : modification réservée à `api:admin`, valeur invalide refusée ; test de connexion, commandes, sauvegarde par adresse, scan plus large que le périmètre et SNMP refusés (403 explicite), tâche asynchrone en échec sans connexion, tâche planifiée refusée ; aucun équipement contacté hors périmètre. |
+| `TestSettingsStoragePathGuard` | `backup_dir` : refusé sans `api:admin` ; partages UNC, chemin relatif, dossier système et `..` refusés, y compris en simulation ; dossier local accepté. |
+| `TestNetmikoHostKeyPinning` | Netmiko réel contre un commutateur simulé : exécution sur hôte de confiance ; clé changée refusée avant tout lancement ; passerelle refusant une clé différente de la clé épinglée (contrôle par mutation). Ignoré si `netmiko` n'est pas installé. |
+| `TestImportDesktopDataIntoEngine` | Import des données de bureau dans le dossier d'un moteur de service : refusé si un moteur tourne ; identifiants au format de transfert puis re-chiffrés au démarrage ; sauvegardes copiées et lisibles ; clé d'hôte conservée ; nouvelle sauvegarde SSH réussie ; second import refusé. |
+| `TestMigrationFrom181` | Base produite par le code de la version 1.8.1 (`testdata/migration`) : ouverture en place et import dans le moteur du service ; inventaire, groupe, identifiant (sauvegarde SSH réussie), tâche planifiée chargée, playbook, règle d'audit personnalisée et paramètres conservés. |
+| `internal/secret` : `TestTransferRoundTrip` | Format de transfert (DPAPI machine sous Windows) : déchiffrement, détection et re-chiffrement pour le compte courant. |
 | `TestAPIOpenAPISnapshot` | `docs/api/openapi.json` est identique au registre (`NETTOOLS_UPDATE_OPENAPI=1 go test -run TestAPIOpenAPISnapshot .` pour régénérer). |
 
 Vérifications sur le binaire réel (Linux, `tools/simswitch`, version 1.9.0) :
@@ -176,4 +184,14 @@ Vérifications sur le binaire réel (Linux, `tools/simswitch`, version 1.9.0) :
 - **Interface** : page API (moteur, tâches, approbations, clés, clients IA, diagnostic) et écran de connexion au moteur rendus dans Chromium, branchés sur le moteur réel via `desktop.call`.
 - **Compilation Windows** : `GOOS=windows`, avec `-tags desktop,production`.
 
-Non vérifié dans cet environnement (Linux, sans Windows) : l'installation et l'exécution réelles du service Windows (gestionnaire de services, ACL `icacls`, compte LocalService, DPAPI du compte de service, redémarrage sur incident), l'interface Wails sous Windows connectée à un service, Windows PowerShell 5.1, et les clients Claude Desktop, Codex CLI, Gemini CLI et OpenCode (configurations conformes à leur documentation publique). Le test de fumée du service Windows est exécuté par la CI (`windows-latest`).
+Service Windows, vérifié par la CI sur `windows-latest` (`tools/ci/windows-service-e2e.ps1`, commutateurs simulés) :
+
+- données de bureau créées sous le compte administrateur, démonstration `nettools-demo.ps1` sous **Windows PowerShell 5.1** et **PowerShell 7** (avec `-Apply` et jeton de confirmation) ;
+- `--service install --import-from` : compte `NT AUTHORITY\LocalService`, démarrage automatique différé, actions de récupération, héritage des droits coupé, ni Tout le monde, ni Utilisateurs, ni Utilisateurs authentifiés sur le dossier et la base ;
+- identifiants re-chiffrés par DPAPI du compte LocalService, sauvegardes SSH réussies par le service, clés d'hôte reprises ;
+- second moteur refusé (code 3), dossier UNC et dossier système refusés, équipement hors périmètre refusé ;
+- processus du service tué : relance par le gestionnaire de services, identifiant créé par le service toujours utilisable, historique des tâches conservé ; arrêt et démarrage contrôlés.
+
+Clients MCP vérifiés sur le moteur réel : Claude Code, Codex CLI, Gemini CLI et OpenCode (HTTP et stdio), MCP Inspector (voir [CLIENTS_IA.md](CLIENTS_IA.md)).
+
+Non vérifié : la fenêtre Wails elle-même sous Windows (WebView2) connectée à un service — la logique client est couverte par `TestDesktopDrivesExistingEngine` et l'interface a été rendue dans Chromium — et Claude Desktop (pas de version Linux dans l'environnement de test).

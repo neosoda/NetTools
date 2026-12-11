@@ -43,6 +43,7 @@ Options :
 | `--listen ADRESSE`, `--port N` | Adresse et port de l'API (défaut `127.0.0.1:8742`) |
 | `--account COMPTE` | Compte du service (ex. compte de service géré `DOMAINE\svc-nettools$`) ; mot de passe éventuel dans la variable `NETTOOLS_SERVICE_PASSWORD` |
 | `--no-key` | Ne pas créer de clé d'administration |
+| `--import-from DIR` | Reprendre les données d'une installation de bureau (voir ci-dessous) |
 
 Installez l'exécutable dans un dossier protégé en écriture (par exemple `C:\Program Files\NetTools`) **avant** `--service install` : le service exécute le fichier à l'emplacement où il a été installé.
 
@@ -57,9 +58,22 @@ NetTools.exe --service uninstall
 
 Les secrets (mots de passe SSH, communautés SNMP) sont chiffrés avec DPAPI **pour le compte qui exécute le moteur**. Conséquences :
 
-- les identifiants doivent être créés **par le moteur du service** : depuis l'interface connectée au service, depuis l'API (`POST /api/v1/credentials`) ou depuis un client MCP disposant de `credentials:write` ;
-- des identifiants créés par l'application de bureau d'un utilisateur (`%APPDATA%\NetTools`) ne sont pas lisibles par le service : recréez-les dans le service ;
+- les identifiants créés **par le moteur du service** (interface connectée au service, API `POST /api/v1/credentials`, client MCP avec `credentials:write`) sont chiffrés pour le compte du service ;
+- des identifiants créés par l'application de bureau (`%APPDATA%\NetTools`) ne sont lisibles que par l'utilisateur qui les a créés : reprenez-les avec `--import-from` (ci-dessous) ;
 - changer le compte du service rend les secrets existants illisibles : il faut alors les saisir de nouveau.
+
+### Reprendre les données de l'application de bureau
+
+Fermez NetTools, puis, dans une console administrateur **ouverte avec le compte qui utilisait l'application** :
+
+```powershell
+NetTools.exe --service install --import-from "$env:APPDATA\NetTools"
+NetTools.exe --service start
+```
+
+L'import copie la base (inventaire, groupes, identifiants, playbooks, tâches planifiées, règles d'audit, journal, clés API et clés d'hôte SSH) et les fichiers de sauvegarde dans le dossier du service ; les paramètres sont repris, le dossier de sauvegarde devient celui du service. Les identifiants sont déchiffrés avec le compte courant puis chiffrés par DPAPI au niveau de la machine, le temps du transfert : au premier démarrage, le service les re-chiffre pour son propre compte (journal : « identifiants importés re-chiffrés »). Pendant ce court intervalle, ils ne sont protégés que par les droits du dossier du service (Administrateurs, SYSTEM et compte du service).
+
+L'import est refusé si l'application ou le service utilise l'un des dossiers, ou si le dossier du service contient déjà un inventaire. Les données d'origine ne sont pas modifiées.
 
 ## Connecter l'interface au service
 

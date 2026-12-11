@@ -178,7 +178,7 @@ NetTools manipule des informations d'infrastructure sensibles.
 - **Les clés d'hôte SSH sont vérifiées** (mémorisation à la première connexion, refus si la clé change, approbation explicite de la nouvelle empreinte) ; les équipements anciens peuvent être exclus individuellement.
 - Les **playbooks peuvent modifier les équipements** : validez leurs commandes et n'intervenez que sur des réseaux autorisés.
 - Les audits ne concluent pas sur une sauvegarde absente ou inexploitable ; les recommandations restent **consultatives** et n'exécutent **aucune remédiation**.
-- Les tâches planifiées s'exécutent pendant que l'application est ouverte, ou en continu avec le **service Windows** (`NetTools.exe --service install`) ou le mode `--headless`. Un seul moteur s'exécute par dossier de données ; l'interface se connecte au service s'il tourne ([docs/api/SERVICE.md](docs/api/SERVICE.md)).
+- Les tâches planifiées s'exécutent pendant que l'application est ouverte, ou en continu avec le **service Windows** (`NetTools.exe --service install`) ou le mode `--headless`. Un seul moteur s'exécute par dossier de données ; l'interface se connecte au service s'il tourne ; `--import-from` y reprend les données de l'application ([docs/api/SERVICE.md](docs/api/SERVICE.md)).
 - Les agents IA et applications passent par l'API et MCP, avec les permissions définies par l'administrateur : jeton de confirmation lié à chaque modification, approbation humaine possible par clé, sorties d'équipements signalées comme non fiables ([docs/api](docs/api/README.md)).
 
 Consultez [**SECURITY.md**](SECURITY.md) pour les vulnérabilités, le signalement confidentiel et les limites détaillées.

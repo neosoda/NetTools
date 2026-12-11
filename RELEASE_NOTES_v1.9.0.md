@@ -19,6 +19,12 @@ NetTools.exe --service start
 - L'interface lancée sur le poste **se connecte au service** au lieu de démarrer un second moteur : les tâches planifiées ne s'exécutent jamais deux fois.
 - Supervision : `/api/v1/health`, `/api/v1/engine`, `/api/v1/metrics` (Prometheus).
 
+Vous utilisiez déjà l'application ? Reprenez vos données (inventaire, identifiants, sauvegardes, tâches planifiées) en installant le service depuis votre session, NetTools fermé :
+
+```powershell
+NetTools.exe --service install --import-from "$env:APPDATA\NetTools"
+```
+
 Détails, identifiants et compte de service : [docs/api/SERVICE.md](docs/api/SERVICE.md).
 
 ### Fiabilité
@@ -29,7 +35,7 @@ Détails, identifiants et compte de service : [docs/api/SERVICE.md](docs/api/SER
 
 ### Agents IA
 
-- Configurations prêtes à l'emploi pour Claude Code, Claude Desktop, Codex CLI, Gemini CLI et OpenCode ([docs/api/CLIENTS_IA.md](docs/api/CLIENTS_IA.md)), aussi générées par la page **API › Clients IA**.
+- Configurations prêtes à l'emploi pour Claude Code, Claude Desktop, Codex CLI, Gemini CLI et OpenCode (connexion vérifiée pour tous sauf Claude Desktop) ([docs/api/CLIENTS_IA.md](docs/api/CLIENTS_IA.md)), aussi générées par la page **API › Clients IA**.
 - Chaque opération est classée **observation**, **diagnostic** ou **modification** ; les modifications se simulent (`dry_run`) avant d'être confirmées.
 - Ressources (inventaire, groupes, tâches, documentation) et prompts (diagnostic, audit, sauvegarde, changement contrôlé) découverts automatiquement.
 - Réponses compactes et filtrables (`fields`, pagination) pour limiter les tokens.
@@ -40,6 +46,8 @@ Détails, identifiants et compte de service : [docs/api/SERVICE.md](docs/api/SER
 - **Approbation humaine** par clé : les modifications demandées par un agent IA attendent votre accord dans **API › Approbations**. Aucune clé ne peut approuver ses propres demandes ni créer une clé plus puissante qu'elle.
 - **Clés d'hôte SSH vérifiées** : une clé qui change est refusée jusqu'à l'approbation de la nouvelle empreinte (**API › Diagnostic**). Les équipements très anciens peuvent être exclus individuellement.
 - Les identifiants stockés ne peuvent pas être redirigés vers un autre hôte sans le droit `credentials:write`.
+- **Périmètre réseau autorisé** (Paramètres) : limitez l'API, les agents IA et les tâches planifiées à vos réseaux d'administration.
+- Le dossier de sauvegarde ne peut être déplacé par l'API que par un administrateur, et jamais vers un partage réseau ou un dossier système.
 - Secrets masqués dans les sorties de commandes, comparaisons, journaux et événements ; sorties d'équipements nettoyées et signalées comme non fiables aux agents IA (protection contre l'injection de prompt).
 
 ### Interface
@@ -66,8 +74,8 @@ Get-FileHash .\NetTools-1.9.0.exe -Algorithm SHA256
 Get-Content .\NetTools-1.9.0.exe.sha256
 ```
 
-Les données de bureau restent sous `%APPDATA%\NetTools` ; groupes, profils et inventaires existants sont conservés et migrés automatiquement.
+Les données de bureau restent sous `%APPDATA%\NetTools` ; inventaire, groupes, identifiants, sauvegardes, playbooks et tâches planifiées des versions précédentes sont conservés et migrés automatiquement au premier lancement (migration vérifiée depuis une base 1.8.1).
 
 ## Sécurité et limites
 
-Les playbooks et commandes peuvent modifier les équipements : validez-les et n'intervenez que sur des réseaux autorisés. L'exécuteur Netmiko ne bénéficie pas de la vérification des clés d'hôte. Les identifiants du service sont chiffrés pour le compte du service : créez-les depuis l'interface connectée au service. Limites détaillées : `SECURITY.md` et [docs/api/COUVERTURE.md](docs/api/COUVERTURE.md).
+Les playbooks et commandes peuvent modifier les équipements : validez-les et n'intervenez que sur des réseaux autorisés. Les identifiants du service sont chiffrés pour le compte du service : créez-les depuis l'interface connectée au service, ou reprenez ceux de l'application avec `--import-from`. Limites détaillées : `SECURITY.md` et [docs/api/COUVERTURE.md](docs/api/COUVERTURE.md).

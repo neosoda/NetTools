@@ -8,14 +8,14 @@ Avant de commencer :
 2. Créez **une clé par client**, avec le profil minimal et l'option **approbation requise** si la clé peut modifier quoi que ce soit.
 3. Placez la clé dans une variable d'environnement (`NETTOOLS_API_KEY`) plutôt que dans un fichier versionné.
 
-| Client | Transport conseillé | Validation |
+| Client | Transport conseillé | Validation (NetTools 1.9.0, moteur réel) |
 | --- | --- | --- |
-| Claude Code | HTTP | Testé : `claude mcp list` → `Connected` |
-| MCP Inspector (`@modelcontextprotocol/inspector --cli`) | HTTP et stdio | Testé : outils, ressources, prompts, appels |
-| Claude Desktop | stdio (passerelle) | Format documenté par l'éditeur, non testé ici |
-| Codex CLI | HTTP ou stdio | Format documenté par l'éditeur, non testé ici |
-| Gemini CLI | HTTP | Format documenté par l'éditeur, non testé ici |
-| OpenCode | HTTP | Format documenté par l'éditeur, non testé ici |
+| Claude Code | HTTP | `claude mcp list` → `Connected` |
+| Codex CLI 0.177 | HTTP ou stdio | Session `codex exec` : les deux serveurs sont initialisés et leurs outils (40 pour une clé `operator`) sont proposés au modèle |
+| Gemini CLI 0.73 | HTTP ou stdio | `gemini mcp list` → `Connected` pour les deux transports |
+| OpenCode 1.19 | HTTP ou stdio | `opencode mcp list` → `connected` pour les deux transports |
+| MCP Inspector (`@modelcontextprotocol/inspector --cli`) | HTTP et stdio | Outils, ressources, prompts, appels |
+| Claude Desktop | stdio (passerelle) | Non testé : pas de version Linux dans l'environnement de test ; même passerelle stdio que Gemini CLI et OpenCode |
 
 Remplacez `C:\Program Files\NetTools\NetTools.exe` par l'emplacement réel de l'exécutable et `127.0.0.1:8742` par l'adresse de votre moteur.
 
@@ -78,6 +78,10 @@ env = { NETTOOLS_API_KEY = "<CLE_API>" }
 }
 ```
 
+Variante stdio : `"command": "C:\\Program Files\\NetTools\\NetTools.exe"`, `"args": ["--mcp-stdio", "--url", "http://127.0.0.1:8742"]`, `"env": { "NETTOOLS_API_KEY": "<CLE_API>" }`.
+
+Gemini CLI n'active les serveurs MCP que dans un dossier approuvé (`/permissions` dans Gemini, ou `~/.gemini/trustedFolders.json`) : sinon `gemini mcp list` les affiche « Disabled ».
+
 ## OpenCode
 
 `opencode.json` (projet) ou `~/.config/opencode/opencode.json` :
@@ -93,6 +97,17 @@ env = { NETTOOLS_API_KEY = "<CLE_API>" }
       "headers": { "Authorization": "Bearer {env:NETTOOLS_API_KEY}" }
     }
   }
+}
+```
+
+Variante stdio :
+
+```json
+"nettools": {
+  "type": "local",
+  "command": ["C:\\Program Files\\NetTools\\NetTools.exe", "--mcp-stdio", "--url", "http://127.0.0.1:8742"],
+  "enabled": true,
+  "environment": { "NETTOOLS_API_KEY": "{env:NETTOOLS_API_KEY}" }
 }
 ```
 
