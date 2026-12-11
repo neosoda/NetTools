@@ -31,12 +31,13 @@ const (
 
 // ServiceOptions are the --service command options.
 type ServiceOptions struct {
-	Action  string
-	DataDir string
-	Listen  string
-	Port    int
-	Account string // empty = NT AUTHORITY\LocalService
-	NoKey   bool
+	Action     string
+	DataDir    string
+	Listen     string
+	Port       int
+	Account    string // empty = NT AUTHORITY\LocalService
+	NoKey      bool
+	ImportFrom string // desktop data folder to transfer at install
 }
 
 func defaultServiceDataDir() string {
@@ -83,6 +84,16 @@ func installService(o ServiceOptions) error {
 	exe, _ = filepath.Abs(exe)
 	if err := prepareServiceDataDir(o.DataDir, o.Account); err != nil {
 		return fmt.Errorf("répertoire de données : %w", err)
+	}
+	if o.ImportFrom != "" {
+		rep, err := importEngineData(o.ImportFrom, o.DataDir)
+		if err != nil {
+			return fmt.Errorf("import de %s : %w", o.ImportFrom, err)
+		}
+		fmt.Printf("Import de %s : %d équipement(s), %d identifiant(s), %d sauvegarde(s).\n", o.ImportFrom, rep.Devices, rep.Credentials, rep.Backups)
+		for _, w := range rep.Warnings {
+			fmt.Println("  attention :", w)
+		}
 	}
 	m, err := mgr.Connect()
 	if err != nil {

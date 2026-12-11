@@ -87,7 +87,7 @@ func (a *App) stopEngine(timeout time.Duration) {
 		a.remote.close()
 		return
 	}
-	if a.engineLock == nil && a.apiRt == nil && a.sched == nil {
+	if a.engineLock == nil { // not started, or already stopped
 		return
 	}
 	deadline := time.Now().Add(timeout)

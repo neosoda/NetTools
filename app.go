@@ -132,6 +132,7 @@ func (a *App) initCore(ctx context.Context, dataDir string) error {
 
 	// Initialize services
 	a.secretMgr = secret.New()
+	a.rewrapSecrets()
 
 	// Backup dir: user Downloads folder by default, overridden by settings
 	backupDir := filepath.Join(a.dataDir, "backups") // fallback (and service default)

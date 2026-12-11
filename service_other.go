@@ -9,12 +9,13 @@ import (
 
 // ServiceOptions are the --service command options.
 type ServiceOptions struct {
-	Action  string
-	DataDir string
-	Listen  string
-	Port    int
-	Account string
-	NoKey   bool
+	Action     string
+	DataDir    string
+	Listen     string
+	Port       int
+	Account    string
+	NoKey      bool
+	ImportFrom string // desktop data folder to transfer at install
 }
 
 // runServiceCommand: the Windows service mode does not exist on other

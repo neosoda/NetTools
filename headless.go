@@ -31,12 +31,15 @@ const cliUsage = `NetTools — modes sans interface graphique
       si un autre moteur (service, interface) l'utilise déjà.
 
   NetTools.exe --service install [--data-dir DIR] [--listen 127.0.0.1] [--port 8742]
-               [--account COMPTE] [--no-key]
+               [--account COMPTE] [--no-key] [--import-from DIR]
       (Windows, administrateur) Installe le service « NetTools » : démarrage
       automatique, redémarrage contrôlé sur incident, données dans
       %ProgramData%\NetTools par défaut. Affiche une clé d'administration une
       seule fois. Compte par défaut : NT AUTHORITY\LocalService (mot de passe
       d'un autre compte : variable NETTOOLS_SERVICE_PASSWORD).
+      --import-from %APPDATA%\NetTools reprend les données de l'interface
+      (inventaire, identifiants, sauvegardes...) : à lancer depuis la session
+      qui a créé les identifiants, interface fermée.
 
   NetTools.exe --service uninstall|start|stop|status
       Gère le service Windows (les données sont conservées).
@@ -70,6 +73,7 @@ func runCLI(args []string) bool {
 	service := fs.String("service", "", "")
 	account := fs.String("account", "", "")
 	noKey := fs.Bool("no-key", false, "")
+	importFrom := fs.String("import-from", "", "")
 	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		// Unknown arguments (e.g. passed by Windows shell integration) start the GUI.
@@ -82,7 +86,7 @@ func runCLI(args []string) bool {
 		if *service != "run" {
 			attachConsole()
 		}
-		os.Exit(runServiceCommand(ServiceOptions{Action: *service, DataDir: *dataDir, Listen: *listen, Port: *port, Account: *account, NoKey: *noKey}))
+		os.Exit(runServiceCommand(ServiceOptions{Action: *service, DataDir: *dataDir, Listen: *listen, Port: *port, Account: *account, NoKey: *noKey, ImportFrom: *importFrom}))
 	}
 	if !*headless && *createKey == "" && !*help {
 		return false
