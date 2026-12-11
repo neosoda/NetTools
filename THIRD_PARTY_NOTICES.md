@@ -29,6 +29,14 @@ dans le binaire. Il ne remplace pas la lecture des textes de licences.
 - Lightning CSS : MPL-2.0, essentiellement outil de build. Sa distribution ou
   des modifications de ses fichiers peuvent imposer l'accès aux sources MPL.
   Cela ne place pas automatiquement tout NetTools sous MPL.
+- Swagger UI (`swagger-ui-dist`) : Apache-2.0, SmartBear Software. Ses fichiers
+  `swagger-ui-bundle.js` et `swagger-ui.css` sont copiés au build dans
+  `frontend/dist/swagger-ui/`, avec `LICENSE`, `NOTICE` et
+  `swagger-ui-bundle.js.LICENSE.txt`, puis embarqués dans l'exécutable pour la
+  documentation interactive de l'API (`/api/docs/`). Sa dépendance
+  d'installation `@scarf/scarf` (Apache-2.0) n'est pas embarquée ; sa
+  télémétrie d'installation est désactivée par `scarfSettings` dans
+  `frontend/package.json`.
 - caniuse-lite : CC-BY-4.0. Conserver l'attribution, le lien de licence et la
   mention des modifications pour les données redistribuées.
 - Les modules Go ont leurs propres textes, incluant MIT, BSD, Apache et les

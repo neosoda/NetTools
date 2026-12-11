@@ -1,3 +1,370 @@
+export namespace api {
+	
+	export class Config {
+	    enabled: boolean;
+	    listen_address: string;
+	    port: number;
+	    tls_cert_file: string;
+	    tls_key_file: string;
+	    allowed_cidrs: string[];
+	    disable_confirmation: boolean;
+	    rate_limit_per_minute: number;
+	    max_concurrent_jobs: number;
+	    max_body_bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Config(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.listen_address = source["listen_address"];
+	        this.port = source["port"];
+	        this.tls_cert_file = source["tls_cert_file"];
+	        this.tls_key_file = source["tls_key_file"];
+	        this.allowed_cidrs = source["allowed_cidrs"];
+	        this.disable_confirmation = source["disable_confirmation"];
+	        this.rate_limit_per_minute = source["rate_limit_per_minute"];
+	        this.max_concurrent_jobs = source["max_concurrent_jobs"];
+	        this.max_body_bytes = source["max_body_bytes"];
+	    }
+	}
+	export class CreateKeyRequest {
+	    name: string;
+	    scopes: string[];
+	    allowed_group_ids: string[];
+	    expires_in_days: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CreateKeyRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.scopes = source["scopes"];
+	        this.allowed_group_ids = source["allowed_group_ids"];
+	        this.expires_in_days = source["expires_in_days"];
+	    }
+	}
+	export class KeyView {
+	    id: string;
+	    name: string;
+	    prefix: string;
+	    scopes: string[];
+	    allowed_group_ids: string[];
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    expires_at?: any;
+	    // Go type: time
+	    revoked_at?: any;
+	    // Go type: time
+	    last_used_at?: any;
+	    last_used_ip: string;
+	    active: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new KeyView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.prefix = source["prefix"];
+	        this.scopes = source["scopes"];
+	        this.allowed_group_ids = source["allowed_group_ids"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.expires_at = this.convertValues(source["expires_at"], null);
+	        this.revoked_at = this.convertValues(source["revoked_at"], null);
+	        this.last_used_at = this.convertValues(source["last_used_at"], null);
+	        this.last_used_ip = source["last_used_ip"];
+	        this.active = source["active"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CreatedKey {
+	    key: string;
+	    info: KeyView;
+	
+	    static createFrom(source: any = {}) {
+	        return new CreatedKey(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.info = this.convertValues(source["info"], KeyView);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Error {
+	    code: string;
+	    message: string;
+	    details?: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Error(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.details = source["details"];
+	    }
+	}
+	export class JobLinks {
+	    self: string;
+	    events: string;
+	    cancel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new JobLinks(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.self = source["self"];
+	        this.events = source["events"];
+	        this.cancel = source["cancel"];
+	    }
+	}
+	export class JobView {
+	    id: string;
+	    operation: string;
+	    status: string;
+	    percent: number;
+	    message?: string;
+	    done?: number;
+	    total?: number;
+	    key_id?: string;
+	    key_name?: string;
+	    source?: string;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    started_at?: any;
+	    // Go type: time
+	    finished_at?: any;
+	    event_count: number;
+	    result?: any;
+	    error?: Error;
+	    links: JobLinks;
+	
+	    static createFrom(source: any = {}) {
+	        return new JobView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.operation = source["operation"];
+	        this.status = source["status"];
+	        this.percent = source["percent"];
+	        this.message = source["message"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.key_id = source["key_id"];
+	        this.key_name = source["key_name"];
+	        this.source = source["source"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.started_at = this.convertValues(source["started_at"], null);
+	        this.finished_at = this.convertValues(source["finished_at"], null);
+	        this.event_count = source["event_count"];
+	        this.result = source["result"];
+	        this.error = this.convertValues(source["error"], Error);
+	        this.links = this.convertValues(source["links"], JobLinks);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class RequestLog {
+	    // Go type: time
+	    time: any;
+	    request_id: string;
+	    method: string;
+	    path: string;
+	    operation: string;
+	    status: number;
+	    duration_ms: number;
+	    key_id: string;
+	    key_name: string;
+	    remote: string;
+	    source: string;
+	    dry_run?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestLog(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = this.convertValues(source["time"], null);
+	        this.request_id = source["request_id"];
+	        this.method = source["method"];
+	        this.path = source["path"];
+	        this.operation = source["operation"];
+	        this.status = source["status"];
+	        this.duration_ms = source["duration_ms"];
+	        this.key_id = source["key_id"];
+	        this.key_name = source["key_name"];
+	        this.remote = source["remote"];
+	        this.source = source["source"];
+	        this.dry_run = source["dry_run"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ScopeInfo {
+	    scope: string;
+	    description: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.scope = source["scope"];
+	        this.description = source["description"];
+	    }
+	}
+	export class Status {
+	    running: boolean;
+	    enabled: boolean;
+	    address: string;
+	    base_url: string;
+	    docs_url: string;
+	    openapi_url: string;
+	    mcp_url: string;
+	    tls: boolean;
+	    loopback: boolean;
+	    // Go type: time
+	    started_at?: any;
+	    last_error: string;
+	    in_flight: number;
+	    sse_clients: number;
+	    jobs: Record<string, number>;
+	    total_requests: number;
+	    operations: number;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.running = source["running"];
+	        this.enabled = source["enabled"];
+	        this.address = source["address"];
+	        this.base_url = source["base_url"];
+	        this.docs_url = source["docs_url"];
+	        this.openapi_url = source["openapi_url"];
+	        this.mcp_url = source["mcp_url"];
+	        this.tls = source["tls"];
+	        this.loopback = source["loopback"];
+	        this.started_at = this.convertValues(source["started_at"], null);
+	        this.last_error = source["last_error"];
+	        this.in_flight = source["in_flight"];
+	        this.sse_clients = source["sse_clients"];
+	        this.jobs = source["jobs"];
+	        this.total_requests = source["total_requests"];
+	        this.operations = source["operations"];
+	        this.version = source["version"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace audit {
 	
 	export class AuditReport {
@@ -136,6 +503,70 @@ export namespace diff {
 
 export namespace main {
 	
+	export class APIOverview {
+	    status: api.Status;
+	    config: api.Config;
+	
+	    static createFrom(source: any = {}) {
+	        return new APIOverview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = this.convertValues(source["status"], api.Status);
+	        this.config = this.convertValues(source["config"], api.Config);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class APIScopeCatalog {
+	    scopes: api.ScopeInfo[];
+	    presets: Record<string, Array<string>>;
+	
+	    static createFrom(source: any = {}) {
+	        return new APIScopeCatalog(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.scopes = this.convertValues(source["scopes"], api.ScopeInfo);
+	        this.presets = source["presets"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class AppSettings {
 	    theme: string;
 	    language: string;

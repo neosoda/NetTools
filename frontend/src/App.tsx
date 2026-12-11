@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Network, DatabaseBackup, GitCompare, ShieldCheck,
-  Terminal, CalendarClock, ScrollText, Settings, Square, KeyRound, Package
+  Terminal, CalendarClock, ScrollText, Settings, Square, KeyRound, Package, Plug
 } from 'lucide-react'
 import { cn } from './lib/utils'
 import logo from './assets/images/logo.png'
@@ -21,6 +21,7 @@ import SchedulerPage from './pages/SchedulerPage'
 import LogsPage from './pages/LogsPage'
 import SettingsPage from './pages/SettingsPage'
 import InventoryPage from './pages/InventoryPage'
+import ApiPage from './pages/ApiPage'
 const navItems = [
   { to: '/scan', icon: Network, label: 'Découverte' },
   { to: '/inventory', icon: Package, label: 'Inventaire' },
@@ -30,6 +31,7 @@ const navItems = [
   { to: '/playbook', icon: Terminal, label: 'Playbooks' },
   { to: '/scheduler', icon: CalendarClock, label: 'Planificateur' },
   { to: '/logs', icon: ScrollText, label: 'Journaux' },
+  { to: '/api', icon: Plug, label: 'API' },
   { to: '/settings', icon: Settings, label: 'Paramètres' },
 ]
 
@@ -183,6 +185,7 @@ function AppContent() {
             <Route path="/playbook" element={<PlaybookPage />} />
             <Route path="/scheduler" element={<SchedulerPage />} />
             <Route path="/logs" element={<LogsPage />} />
+            <Route path="/api" element={<ApiPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         </div>

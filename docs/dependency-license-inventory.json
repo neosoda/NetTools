@@ -688,6 +688,13 @@
       "optional": false
     },
     {
+      "path": "node_modules/@scarf/scarf",
+      "version": "1.4.0",
+      "declared_license": "Apache-2.0",
+      "dev": true,
+      "optional": false
+    },
+    {
       "path": "node_modules/@tailwindcss/node",
       "version": "4.2.1",
       "declared_license": "MIT",
@@ -1515,6 +1522,13 @@
       "path": "node_modules/source-map-js",
       "version": "1.2.2",
       "declared_license": "BSD-3-Clause",
+      "dev": true,
+      "optional": false
+    },
+    {
+      "path": "node_modules/swagger-ui-dist",
+      "version": "5.36.0",
+      "declared_license": "Apache-2.0",
       "dev": true,
       "optional": false
     },
