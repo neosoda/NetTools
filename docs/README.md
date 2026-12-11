@@ -8,6 +8,7 @@ commandes de sa branche de développement.
 
 - [Présentation et installation](../README.md).
 - [Guide utilisateur de référence](../NOTICE.md).
+- [Notice rapide utilisateur](NOTICE_UTILISATEUR.md) et [notice pour une IA](NOTICE_IA.md).
 - [Notice HTML autonome](../Notice_NetTools_page.html) : à ouvrir localement dans un navigateur.
 - [Support et diagnostic](../SUPPORT.md).
 - [API REST et MCP](api/README.md) : [agents IA](api/AGENTS_IA.md),
