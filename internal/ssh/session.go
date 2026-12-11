@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"regexp"
 	"strings"
 	"sync"
@@ -13,6 +14,18 @@ import (
 
 	"golang.org/x/crypto/ssh"
 )
+
+// HostKeyVerifier validates the host key presented by an SSH endpoint
+// ("host:port"). The application installs a persistent trust-on-first-use
+// verifier; when nil (standalone tools, tests), any key is accepted.
+var HostKeyVerifier func(endpoint string, key ssh.PublicKey) error
+
+func hostKeyCallback(hostname string, _ net.Addr, key ssh.PublicKey) error {
+	if v := HostKeyVerifier; v != nil {
+		return v(hostname, key)
+	}
+	return nil
+}
 
 // ErrCommandCompletionUncertain indicates that a shell stopped producing data
 // before a terminal prompt confirmed command completion.
@@ -283,7 +296,7 @@ func Connect(ctx context.Context, p ConnectParams) (*Session, error) {
 	config := &ssh.ClientConfig{
 		User:            p.Username,
 		Auth:            authMethods,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // For network devices, TOFU is standard
+		HostKeyCallback: hostKeyCallback,
 		Timeout:         p.Timeout,
 		Config: ssh.Config{
 			// Support older network devices with legacy ciphers/KEX

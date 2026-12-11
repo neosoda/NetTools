@@ -27,13 +27,16 @@ const (
 	JobSucceeded = "succeeded"
 	JobFailed    = "failed"
 	JobCancelled = "cancelled"
+	// JobInterrupted marks a job whose process stopped while it ran: its
+	// outcome is unknown and it is never re-executed automatically.
+	JobInterrupted = "interrupted"
 )
 
 // JobView is the public state of a job.
 type JobView struct {
 	ID         string     `json:"id"`
 	Operation  string     `json:"operation"`
-	Status     string     `json:"status" enum:"queued,running,succeeded,failed,cancelled"`
+	Status     string     `json:"status" enum:"queued,running,succeeded,failed,cancelled,interrupted"`
 	Percent    int        `json:"percent" doc:"Best-effort progress 0-100."`
 	Message    string     `json:"message,omitempty"`
 	Done       int        `json:"done,omitempty"`
@@ -46,6 +49,10 @@ type JobView struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	EventCount int        `json:"event_count"`
 	Result     any        `json:"result,omitempty" doc:"Operation result once succeeded."`
+	// ResultTruncated reports a result too large to be kept in the history.
+	ResultTruncated bool `json:"result_truncated,omitempty"`
+	// Persisted is true when the job comes from the history (no live events).
+	Persisted bool `json:"persisted,omitempty"`
 	Error      *Error     `json:"error,omitempty"`
 	Links      JobLinks   `json:"links"`
 }
@@ -87,10 +94,13 @@ type JobManager struct {
 	stopTask  func(key string)      // cancels tasks registered by the engine
 	hub       *Hub
 	retention int
+	store     *persistence
+	resultMax func() int
+	closing   bool
 }
 
 func newJobManager(hub *Hub, maxActive func() int) *JobManager {
-	return &JobManager{jobs: map[string]*job{}, hub: hub, maxActive: maxActive, retention: 300}
+	return &JobManager{jobs: map[string]*job{}, hub: hub, maxActive: maxActive, retention: 300, resultMax: func() int { return 0 }}
 }
 
 func (m *JobManager) active() []*job {
@@ -105,8 +115,12 @@ func (m *JobManager) active() []*job {
 }
 
 // start launches fn in the background.
-func (m *JobManager) start(op *Operation, p *Principal, fn func(ctx context.Context) (any, error)) (*job, *Error) {
+func (m *JobManager) start(op *Operation, p *Principal, input any, fn func(ctx context.Context) (any, error)) (*job, *Error) {
 	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return nil, Errorf(http.StatusServiceUnavailable, "shutting_down", "NetTools is stopping; no new job is accepted")
+	}
 	active := m.active()
 	if max := m.maxActive(); max > 0 && len(active) >= max {
 		m.mu.Unlock()
@@ -147,6 +161,7 @@ func (m *JobManager) start(op *Operation, p *Principal, fn func(ctx context.Cont
 	m.order = append(m.order, id)
 	m.prune()
 	m.mu.Unlock()
+	m.store.insertJob(j.view, input)
 
 	go m.run(ctx, j, fn)
 	return j, nil
@@ -158,7 +173,9 @@ func (m *JobManager) run(ctx context.Context, j *job, fn func(ctx context.Contex
 	j.mu.Lock()
 	j.view.Status = JobRunning
 	j.view.StartedAt = &now
+	started := j.view
 	j.mu.Unlock()
+	m.store.updateJob(started, 0)
 	m.hub.publish("job:started", j.view.ID, map[string]any{"operation": j.op.ID})
 
 	var (
@@ -193,7 +210,9 @@ func (m *JobManager) run(ctx context.Context, j *job, fn func(ctx context.Contex
 		j.view.Error = asAPIError(err)
 	}
 	status := j.view.Status
+	final := j.view
 	j.mu.Unlock()
+	m.store.updateJob(final, m.resultMax())
 	m.hub.publish("job:"+status, j.view.ID, map[string]any{"operation": j.op.ID})
 	close(j.done)
 }
@@ -268,21 +287,74 @@ func (m *JobManager) get(id string) *job {
 }
 
 func (m *JobManager) list(p *Principal, status string) []JobView {
+	keyFilter := ""
+	if p != nil && !p.HasScope("api:admin") {
+		keyFilter = p.KeyID
+	}
 	m.mu.Lock()
 	ids := append([]string(nil), m.order...)
 	m.mu.Unlock()
 	out := []JobView{}
+	seen := map[string]bool{}
 	for i := len(ids) - 1; i >= 0; i-- {
 		j := m.get(ids[i])
 		if j == nil || !canSeeJob(p, j) {
 			continue
 		}
 		v := j.snapshot(false)
+		seen[v.ID] = true
 		if status == "" || v.Status == status {
 			out = append(out, v)
 		}
 	}
+	// Jobs of previous runs (or pruned from memory) come from the history.
+	if hist, ok := m.store.listJobs(keyFilter, status, 1000); ok {
+		for _, v := range hist {
+			if !seen[v.ID] {
+				out = append(out, v)
+			}
+		}
+		sort.SliceStable(out, func(a, b int) bool { return out[a].CreatedAt.After(out[b].CreatedAt) })
+	}
 	return out
+}
+
+// view returns a job from memory or from the history.
+func (m *JobManager) view(id string, p *Principal) (JobView, *job, bool) {
+	if j := m.get(id); j != nil {
+		if !canSeeJob(p, j) {
+			return JobView{}, nil, false
+		}
+		return j.snapshot(true), j, true
+	}
+	v, ok := m.store.loadJob(id)
+	if !ok || (p != nil && !p.HasScope("api:admin") && v.KeyID != p.KeyID) {
+		return JobView{}, nil, false
+	}
+	return v, nil, true
+}
+
+// shutdown refuses new jobs, cancels running ones and waits for them to end
+// (or for the context to expire). Jobs still running are recorded as
+// interrupted by the next start.
+func (m *JobManager) shutdown(wait time.Duration) int {
+	m.mu.Lock()
+	m.closing = true
+	active := m.active()
+	m.mu.Unlock()
+	for _, j := range active {
+		j.cancel()
+	}
+	deadline := time.After(wait)
+	left := 0
+	for _, j := range active {
+		select {
+		case <-j.done:
+		case <-deadline:
+			left++
+		}
+	}
+	return left
 }
 
 func canSeeJob(p *Principal, j *job) bool {

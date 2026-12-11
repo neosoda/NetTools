@@ -23,6 +23,20 @@ type Scheduler struct {
 	mu       sync.Mutex
 	runner   JobRunner
 	entryIDs map[string]cron.EntryID // jobID -> cron.EntryID
+	running  map[string]bool         // jobs currently executing
+}
+
+// claimWindow is the minimum interval between two runs of the same job: an
+// occurrence already claimed (by this or another engine sharing the database)
+// within this window is not executed again.
+const claimWindow = 20 * time.Second
+
+// claim atomically reserves an occurrence of a job in the database.
+func claim(jobID string, now time.Time) bool {
+	res := db.DB.Model(&models.ScheduledJob{}).
+		Where("id = ? AND (claimed_at IS NULL OR claimed_at < ?)", jobID, now.Add(-claimWindow)).
+		Update("claimed_at", now)
+	return res.Error == nil && res.RowsAffected == 1
 }
 
 var instance *Scheduler
@@ -32,6 +46,7 @@ func Init(runner JobRunner) *Scheduler {
 		cron:     cron.New(cron.WithSeconds()),
 		runner:   runner,
 		entryIDs: make(map[string]cron.EntryID),
+		running:  make(map[string]bool),
 	}
 	return instance
 }
@@ -95,6 +110,23 @@ func validateCronExpression(expr string) error {
 }
 
 func (s *Scheduler) executeJob(ctx context.Context, job *models.ScheduledJob) {
+	s.mu.Lock()
+	if s.running[job.ID] {
+		s.mu.Unlock()
+		logger.Info(fmt.Sprintf("scheduled job %s skipped: previous run still in progress", job.Name))
+		return
+	}
+	s.running[job.ID] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.running, job.ID)
+		s.mu.Unlock()
+	}()
+	if !claim(job.ID, time.Now().UTC()) {
+		logger.Info(fmt.Sprintf("scheduled job %s skipped: occurrence already executed", job.Name))
+		return
+	}
 	start := time.Now()
 	logger.Info(fmt.Sprintf("executing scheduled job: %s (%s)", job.Name, job.JobType))
 

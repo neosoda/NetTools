@@ -31,6 +31,8 @@ type KeyView struct {
 	LastUsedAt    *time.Time `json:"last_used_at"`
 	LastUsedIP    string     `json:"last_used_ip"`
 	Active        bool       `json:"active"`
+	// RequireApproval: destructive operations wait for an administrator's approval.
+	RequireApproval bool `json:"require_approval"`
 }
 
 // CreateKeyRequest describes a new key.
@@ -39,6 +41,9 @@ type CreateKeyRequest struct {
 	Scopes        []string `json:"scopes" required:"true" doc:"Scopes or presets: read, operator, admin, or explicit scopes such as inventory:read."`
 	AllowedGroups []string `json:"allowed_group_ids" doc:"Optional device group IDs the key is restricted to."`
 	ExpiresInDays int      `json:"expires_in_days" min:"1" maxval:"3650" doc:"Optional lifetime in days; 0 means no expiry."`
+	// RequireApproval forces a human approval (API page or approvals.decide)
+	// before any destructive operation of this key runs. Recommended for AI agents.
+	RequireApproval bool `json:"require_approval" doc:"Destructive operations of this key wait for an administrator's approval (recommended for AI agents)."`
 }
 
 // CreatedKey is returned once, with the clear secret.
@@ -113,8 +118,9 @@ func (s *KeyStore) Create(req CreateKeyRequest) (*CreatedKey, error) {
 		Name:          strings.TrimSpace(req.Name),
 		Prefix:        prefix,
 		Hash:          hashKey(clear),
-		Scopes:        string(scopesJSON),
-		AllowedGroups: string(groupsJSON),
+		Scopes:          string(scopesJSON),
+		AllowedGroups:   string(groupsJSON),
+		RequireApproval: req.RequireApproval,
 	}
 	if req.ExpiresInDays > 0 {
 		exp := time.Now().Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour)
@@ -130,7 +136,7 @@ func viewOf(k models.APIKey) KeyView {
 	v := KeyView{
 		ID: k.ID, Name: k.Name, Prefix: k.Prefix, CreatedAt: k.CreatedAt,
 		ExpiresAt: k.ExpiresAt, RevokedAt: k.RevokedAt, LastUsedAt: k.LastUsedAt, LastUsedIP: k.LastUsedIP,
-		Scopes: []string{}, AllowedGroups: []string{},
+		Scopes: []string{}, AllowedGroups: []string{}, RequireApproval: k.RequireApproval,
 	}
 	_ = json.Unmarshal([]byte(k.Scopes), &v.Scopes)
 	_ = json.Unmarshal([]byte(k.AllowedGroups), &v.AllowedGroups)
@@ -199,7 +205,7 @@ func (s *KeyStore) Authenticate(clear, remoteIP string) (*Principal, error) {
 		return nil, errInvalid
 	}
 	s.touch(k.ID, remoteIP)
-	return &Principal{KeyID: k.ID, Name: k.Name, Scopes: v.Scopes, AllowedGroups: v.AllowedGroups}, nil
+	return &Principal{KeyID: k.ID, Name: k.Name, Scopes: v.Scopes, AllowedGroups: v.AllowedGroups, RequireApproval: k.RequireApproval}, nil
 }
 
 // touch records the last use at most once per minute per key.

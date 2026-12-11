@@ -12,6 +12,34 @@ type Principal struct {
 	Scopes        []string `json:"scopes"`
 	AllowedGroups []string `json:"allowed_group_ids"`
 	Source        string   `json:"source"` // rest|mcp|internal
+	// RequireApproval: destructive operations need an administrator's approval.
+	RequireApproval bool `json:"require_approval"`
+}
+
+// CanGrant reports whether the caller may delegate a scope to a new key: a key
+// never creates a key more powerful than itself.
+func (p *Principal) CanGrant(scope string) bool {
+	if p == nil {
+		return true // local administrator (interface, command line)
+	}
+	for _, s := range p.Scopes {
+		if s == "*" || s == scope {
+			return true
+		}
+	}
+	if scope == "*" {
+		return false
+	}
+	area, rest, _ := strings.Cut(scope, ":")
+	if rest == "*" {
+		for _, s := range p.Scopes {
+			if s == area+":*" {
+				return true
+			}
+		}
+		return false
+	}
+	return p.HasScope(scope)
 }
 
 type principalKey struct{}
@@ -95,15 +123,17 @@ var ScopeCatalog = []ScopeInfo{
 	{"settings:write", "Modifier les paramètres de NetTools."},
 	{"jobs:read", "Suivre les tâches API (statut, événements, résultat)."},
 	{"jobs:cancel", "Annuler des tâches API et les tâches en cours."},
-	{"api:admin", "Administrer l'API : clés, configuration, activité."},
+	{"system:read", "Lire l'état du moteur, la santé et les métriques opérationnelles."},
+	{"api:admin", "Administrer l'API : clés, approbations, activité de toutes les clés."},
+	{"desktop:control", "Piloter le moteur depuis l'interface NetTools connectée (accès complet, réservé à l'interface)."},
 }
 
 // ScopePresets are the predefined permission profiles.
 var ScopePresets = map[string][]string{
 	"read": {"inventory:read", "credentials:read", "backups:read", "playbooks:read", "audit:read",
-		"scheduler:read", "logs:read", "settings:read", "jobs:read", "diff:run"},
+		"scheduler:read", "logs:read", "settings:read", "jobs:read", "diff:run", "system:read"},
 	"operator": {"inventory:read", "credentials:read", "backups:read", "playbooks:read", "audit:read",
-		"scheduler:read", "logs:read", "settings:read", "jobs:read", "diff:run",
+		"scheduler:read", "logs:read", "settings:read", "jobs:read", "diff:run", "system:read",
 		"discovery:run", "backups:run", "audit:run", "commands:run", "scheduler:run", "jobs:cancel"},
 	"admin": {"*"},
 }

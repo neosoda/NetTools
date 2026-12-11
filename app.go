@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nettools/internal/audit"
@@ -20,6 +22,7 @@ import (
 	"nettools/internal/db"
 	"nettools/internal/db/models"
 	"nettools/internal/diff"
+	"nettools/internal/enginelock"
 	"nettools/internal/logger"
 	"nettools/internal/playbook"
 	"nettools/internal/scheduler"
@@ -47,6 +50,14 @@ type App struct {
 	taskCancels map[string]context.CancelFunc // named task cancellations
 	lastScanIDs []string           // device IDs from last scan
 
+	hostKeyPolicy atomic.Value // string: tofu|strict|off
+
+	mode       string             // desktop|headless|service
+	startedAt  time.Time          // engine start
+	engineLock *enginelock.Lock   // exclusive use of the data directory
+	cancelRun  context.CancelFunc // stops background maintenance
+	remote     *remoteEngine      // desktop connected to another engine
+
 	gui    bool                        // Wails runtime available (false in headless mode)
 	events func(name string, data any) // API event sink (SSE, job progress)
 	apiRt  *apiRuntime                 // REST/MCP API server
@@ -71,7 +82,20 @@ func defaultDataDir() string {
 // startup is called at application start
 func (a *App) startup(ctx context.Context) {
 	a.gui = true
-	if err := a.initCore(ctx, defaultDataDir()); err != nil {
+	a.ctx = ctx
+	dataDir := defaultDataDir()
+	// An engine (service, headless) already uses this data, or the interface
+	// was configured to use a remote engine: connect to it instead of
+	// starting a second engine.
+	if a.startRemoteIfNeeded(ctx, dataDir) {
+		return
+	}
+	if err := a.initCore(ctx, dataDir); err != nil {
+		var busy *enginelock.BusyError
+		if errors.As(err, &busy) {
+			a.startRemote(ctx, dataDir, busy.Holder)
+			return
+		}
 		runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 			Type:    runtime.ErrorDialog,
 			Title:   "Database Error",
@@ -88,6 +112,9 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) initCore(ctx context.Context, dataDir string) error {
 	a.ctx = ctx
 	a.dataDir = dataDir
+	if err := a.acquireEngine(dataDir); err != nil {
+		return err
+	}
 
 	// Initialize logger
 	logDir := filepath.Join(a.dataDir, "logs")
@@ -98,6 +125,8 @@ func (a *App) initCore(ctx context.Context, dataDir string) error {
 	// Initialize database
 	if err := db.Init(a.dataDir); err != nil {
 		logger.Error("database init failed", err)
+		a.engineLock.Release()
+		a.engineLock = nil
 		return err
 	}
 
@@ -105,8 +134,8 @@ func (a *App) initCore(ctx context.Context, dataDir string) error {
 	a.secretMgr = secret.New()
 
 	// Backup dir: user Downloads folder by default, overridden by settings
-	backupDir := filepath.Join(a.dataDir, "backups") // fallback
-	if homeDir, err := os.UserHomeDir(); err == nil {
+	backupDir := filepath.Join(a.dataDir, "backups") // fallback (and service default)
+	if homeDir, err := os.UserHomeDir(); err == nil && a.mode != modeService {
 		backupDir = filepath.Join(homeDir, "Downloads", "NetTools_Backups")
 	}
 	// Load saved settings and apply custom backup dir if configured
@@ -119,6 +148,7 @@ func (a *App) initCore(ctx context.Context, dataDir string) error {
 	}
 	a.backupMgr = backup.New(backupDir)
 	a.auditEngine = audit.New()
+	a.installHostKeyVerifier()
 
 	// Initialize scheduler
 	a.sched = scheduler.Init(func(ctx context.Context, jobType string, payload map[string]interface{}) error {
@@ -164,11 +194,7 @@ func (a *App) cleanOldLogs() {
 }
 
 func (a *App) shutdown(ctx context.Context) {
-	a.stopAPI()
-	if a.sched != nil {
-		a.sched.Stop()
-	}
-	logger.Close()
+	a.stopEngine(20 * time.Second)
 }
 
 // ─────────────────────────────────────────────
@@ -459,6 +485,10 @@ func inventoryExportDevices(database *gorm.DB, deviceIDs []string) ([]models.Dev
 // ExportInventory opens a save dialog and writes the selected inventory in the
 // requested format: "json", "csv" or "xlsx". An empty selection exports all.
 func (a *App) ExportInventory(format string, deviceIDs []string) error {
+	if a.remote != nil {
+		_, err := a.remoteFile(http.MethodGet, "/api/v1/inventory/export", idsQuery(format, deviceIDs), nil, "Exporter l'inventaire", "", "*.*")
+		return err
+	}
 	devices, err := inventoryExportDevices(db.DB, deviceIDs)
 	if err != nil {
 		return err
@@ -642,6 +672,9 @@ func writeDevicesXLSX(destPath string, devices []models.Device) error {
 
 // ImportInventoryJSON opens an open dialog and merges JSON devices into the inventory.
 func (a *App) ImportInventoryJSON() (int, error) {
+	if a.remote != nil {
+		return a.remoteImportInventory()
+	}
 	openPath, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   "Importer un inventaire",
 		Filters: []runtime.FileFilter{{DisplayName: "JSON", Pattern: "*.json"}},
@@ -1425,6 +1458,9 @@ func (a *App) resultToDevice(r snmp.ScanResult, credID, snmpVersion string) mode
 
 // ExportScan exports scan results in the requested format: "json", "csv" or "xlsx".
 func (a *App) ExportScan(format string, deviceIDs []string) (string, error) {
+	if a.remote != nil {
+		return a.remoteFile(http.MethodGet, "/api/v1/discovery/export", idsQuery(format, deviceIDs), nil, "Exporter les résultats", "", "*.*")
+	}
 	var devices []models.Device
 	if len(deviceIDs) > 0 {
 		db.DB.Where("id IN ?", deviceIDs).Order("ip").Find(&devices)
@@ -1846,6 +1882,9 @@ func (a *App) GetBackupContent(backupID string) (string, error) {
 }
 
 func (a *App) ExportBackupsZip(backupIDs []string) (string, error) {
+	if a.remote != nil {
+		return a.remoteFile(http.MethodPost, "/api/v1/backups/export", nil, map[string]any{"backup_ids": backupIDs}, "Export Backups", "", "*.zip")
+	}
 	destPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Export Backups",
 		DefaultFilename: fmt.Sprintf("backups_%s.zip", time.Now().Format("20060102")),
@@ -1970,6 +2009,10 @@ func (a *App) CompareDiff(req DiffRequest) (*diff.DiffResult, error) {
 // ExportDiffHTML generates a diff, opens a save-file dialog, and writes a standalone HTML file.
 // Returns the saved file path on success.
 func (a *App) ExportDiffHTML(req DiffRequest, nameA, nameB string) (string, error) {
+	if a.remote != nil {
+		return a.remoteFile(http.MethodPost, "/api/v1/diff/html", nil, map[string]any{"text_a": req.TextA, "text_b": req.TextB, "ignore_patterns": req.IgnorePatterns,
+			"ignore_case": req.IgnoreCase, "ignore_whitespace": req.IgnoreWhitespace, "trim_trailing": req.TrimTrailing, "name_a": nameA, "name_b": nameB}, "Exporter le diff", "", "*.html")
+	}
 	result, err := diff.Compare(req.TextA, req.TextB, diff.CompareOptions{
 		IgnorePatterns:   req.IgnorePatterns,
 		IgnoreCase:       req.IgnoreCase,
@@ -2490,12 +2533,16 @@ type AppSettings struct {
 	MaxWorkers         int    `json:"max_workers"`
 	LogRetentionDays   int    `json:"log_retention_days"`
 	EphemeralInventory bool   `json:"ephemeral_inventory"`
+	// SSHHostKeyPolicy: "tofu" (default: record the first key, refuse a
+	// changed key), "strict" (only keys approved by an administrator) or
+	// "off" (no verification, legacy behaviour).
+	SSHHostKeyPolicy string `json:"ssh_host_key_policy"`
 }
 
 func (a *App) GetSettings() (*AppSettings, error) {
 	// Default backup dir: user Downloads folder
 	defaultBackupDir := filepath.Join(a.dataDir, "backups")
-	if homeDir, err := os.UserHomeDir(); err == nil {
+	if homeDir, err := os.UserHomeDir(); err == nil && a.mode != modeService {
 		defaultBackupDir = filepath.Join(homeDir, "Downloads", "NetTools_Backups")
 	}
 
@@ -2508,6 +2555,7 @@ func (a *App) GetSettings() (*AppSettings, error) {
 			BackupDir:        defaultBackupDir,
 			MaxWorkers:       50,
 			LogRetentionDays: 90,
+			SSHHostKeyPolicy: "tofu",
 		}, nil
 	}
 	var settings AppSettings
@@ -2517,10 +2565,20 @@ func (a *App) GetSettings() (*AppSettings, error) {
 	if settings.BackupDir == "" {
 		settings.BackupDir = defaultBackupDir
 	}
+	if settings.SSHHostKeyPolicy == "" {
+		settings.SSHHostKeyPolicy = "tofu"
+	}
 	return &settings, nil
 }
 
 func (a *App) SaveSettings(settings AppSettings) error {
+	switch settings.SSHHostKeyPolicy {
+	case "":
+		settings.SSHHostKeyPolicy = "tofu"
+	case "tofu", "strict", "off":
+	default:
+		return fmt.Errorf("politique de clé d'hôte SSH inconnue : %q (tofu, strict ou off)", settings.SSHHostKeyPolicy)
+	}
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err
@@ -2533,6 +2591,7 @@ func (a *App) SaveSettings(settings AppSettings) error {
 	if settings.BackupDir != "" && a.backupMgr != nil {
 		a.backupMgr.SetBackupDir(settings.BackupDir)
 	}
+	a.hostKeyPolicy.Store(settings.SSHHostKeyPolicy)
 	return nil
 }
 

@@ -60,6 +60,12 @@ type Operation struct {
 	Paginated bool
 	// Idempotent operations can be retried safely without side effects.
 	Idempotent bool
+	// Internal operations serve the NetTools desktop interface only: they are
+	// documented in OpenAPI but hidden from MCP tools and from capabilities.
+	Internal bool
+	// UntrustedOutput marks results carrying raw device output: MCP clients
+	// are warned that it is data, never instructions.
+	UntrustedOutput bool
 	// EventPrefixes associates application events with the running job.
 	EventPrefixes []string
 	// ResultHint documents the result of an async job.
@@ -212,4 +218,18 @@ func decodeStrict(data []byte, v any) error {
 		return fmt.Errorf("unexpected data after JSON value")
 	}
 	return nil
+}
+
+// Intent classifies an operation for agents: observe (read only), diagnose
+// (acts on the network without changing any configuration), modify (changes
+// NetTools data or device configuration). Simulation is the dry_run mode of
+// modify operations.
+func (op *Operation) Intent() string {
+	switch op.Risk {
+	case RiskRead:
+		return "observe"
+	case RiskExecute:
+		return "diagnose"
+	}
+	return "modify"
 }

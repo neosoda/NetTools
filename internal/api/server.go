@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // Options wires the API server to the NetTools application.
@@ -35,6 +37,16 @@ type Options struct {
 	StopTask func(key string)
 	// DocsFS holds swagger-ui-bundle.js and swagger-ui.css (optional).
 	DocsFS fs.FS
+	// Engine describes the NetTools engine (mode, uptime, scheduler...) for
+	// system.engine and the metrics endpoint.
+	Engine func() map[string]any
+	// Fatal is called when the listener stops unexpectedly (service mode
+	// uses it to exit and let the service manager restart NetTools).
+	Fatal func(err error)
+	// Docs holds embedded documents published as MCP resources (name -> markdown).
+	Docs map[string]string
+	// Mode is the engine mode published by the health endpoint.
+	Mode string
 }
 
 // Status describes the server state for the user interface.
@@ -83,7 +95,7 @@ type Server struct {
 	hub     *Hub
 	jobs    *JobManager
 	limiter *rateLimiter
-	idem    *idemStore
+	store   *persistence
 	handler http.Handler
 
 	logMu    sync.Mutex
@@ -100,14 +112,57 @@ type Server struct {
 // New creates a server. Built-in operations (capabilities, jobs, events,
 // API administration) are added to the registry.
 func New(opts Options) *Server {
-	s := &Server{opts: opts, reg: opts.Registry, cfg: DefaultConfig(), hub: newHub(), limiter: newRateLimiter(), idem: newIdemStore()}
+	var dbf func() *gorm.DB
+	if opts.Keys != nil {
+		dbf = opts.Keys.db
+	}
+	s := &Server{opts: opts, reg: opts.Registry, cfg: DefaultConfig(), hub: newHub(), limiter: newRateLimiter(), store: newPersistence(dbf)}
 	s.jobs = newJobManager(s.hub, func() int { return s.config().MaxConcurrentJobs })
+	s.jobs.store = s.store
+	s.jobs.resultMax = func() int { return s.config().ResultMaxBytes }
 	s.jobs.busy = opts.Busy
 	s.jobs.stopTask = opts.StopTask
 	s.hub.jobs = s.jobs
 	s.registerBuiltins()
+	s.registerApprovals()
 	s.handler = s.routes()
 	return s
+}
+
+// Recover must be called once at engine start, before accepting requests:
+// jobs and idempotent requests left unfinished by a previous process are
+// marked interrupted (never re-executed) and the retention policy is applied.
+func (s *Server) Recover() (jobs, requests int64) {
+	jobs, requests = s.store.recover()
+	s.store.prune(s.config())
+	return jobs, requests
+}
+
+// Maintain applies the retention policy every hour until ctx ends.
+func (s *Server) Maintain(ctx context.Context) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.store.prune(s.config())
+		}
+	}
+}
+
+// Shutdown stops accepting jobs, cancels running jobs, waits for them up to
+// the context deadline, then closes the listener. It returns the number of
+// jobs that did not stop in time (they will be marked interrupted).
+func (s *Server) Shutdown(ctx context.Context) int {
+	wait := 20 * time.Second
+	if dl, ok := ctx.Deadline(); ok {
+		wait = time.Until(dl)
+	}
+	left := s.jobs.shutdown(wait)
+	_ = s.Stop(ctx)
+	return left
 }
 
 // Hub returns the event hub fed by the application.
@@ -171,6 +226,9 @@ func (s *Server) Start(cfg Config) error {
 				s.httpSrv, s.startedAt = nil, nil
 			}
 			s.runMu.Unlock()
+			if s.opts.Fatal != nil {
+				s.opts.Fatal(err)
+			}
 		}
 	}()
 	return nil
@@ -297,6 +355,12 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			writeError(w, "", Forbidden("invalid Host header for a local API"))
 			return
 		}
+		// Browsers send Origin on cross-site requests: only the API's own
+		// pages (Swagger UI) may call it from a browser (MCP transport rule).
+		if origin := r.Header.Get("Origin"); origin != "" && !sameOrigin(origin, r.Host) {
+			writeError(w, "", Forbidden("cross-origin requests are not allowed"))
+			return
+		}
 		if s.limiter.blocked(remote) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, "", Errorf(http.StatusTooManyRequests, "rate_limited", "too many failed authentications from this address"))
@@ -328,6 +392,14 @@ func (s *Server) sourceAllowed(cfg Config, ip string) bool {
 		}
 	}
 	return false
+}
+
+func sameOrigin(origin, host string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, host)
 }
 
 func loopbackHost(host string) bool {
@@ -414,8 +486,15 @@ func writeError(w http.ResponseWriter, requestID string, e *Error) []byte {
 	return writeJSON(w, status, map[string]any{"error": body})
 }
 
+// health is public: it reveals no inventory data, only liveness.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "nettools", "version": s.opts.Version, "api": "v1"})
+	status, code := "ok", http.StatusOK
+	if d := s.store.gdb(); d != nil {
+		if sqlDB, err := d.DB(); err != nil || sqlDB.Ping() != nil {
+			status, code = "degraded", http.StatusServiceUnavailable
+		}
+	}
+	writeJSON(w, code, map[string]any{"status": status, "service": "nettools", "version": s.opts.Version, "api": "v1", "mode": s.opts.Mode})
 }
 
 // ─── Invocation core (shared by REST and MCP) ───────────────
@@ -425,7 +504,7 @@ type call struct {
 	principal *Principal
 	input     any
 	dryRun    bool
-	confirm   bool
+	confirm   string // confirmation token (legacy "true" asks for a token)
 	wait      time.Duration
 	limit     int
 	offset    int
@@ -464,23 +543,14 @@ func (s *Server) invoke(ctx context.Context, c call) (outcome, *Error) {
 		meta["dry_run"] = true
 		return outcome{status: http.StatusOK, data: map[string]any{"dry_run": true, "operation": op.ID, "preview": preview}, meta: meta}, nil
 	}
-	if op.Risk == RiskDestructive && !c.confirm && !s.config().DisableConfirmation && (op.confirmIf == nil || op.confirmIf(c.input)) {
-		e := Errorf(http.StatusPreconditionRequired, "confirmation_required",
-			"%s is destructive: review the preview, then repeat the call with confirm=true", op.ID)
-		details := map[string]any{"operation": op.ID, "how_to_confirm": "query parameter confirm=true, header X-NetTools-Confirm: true, or MCP argument confirm=true"}
-		if op.dryRun != nil {
-			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-			if preview, err := op.dryRun(tctx, c.input); err == nil {
-				details["preview"] = preview
-			}
-			cancel()
+	if op.Risk == RiskDestructive && !s.config().DisableConfirmation && (op.confirmIf == nil || op.confirmIf(c.input)) {
+		if e := s.checkConfirmation(ctx, c); e != nil {
+			return outcome{}, e
 		}
-		e.Details = details
-		return outcome{}, e
 	}
 	if op.Async {
 		in := c.input
-		j, err := s.jobs.start(op, p, func(jctx context.Context) (any, error) { return op.call(jctx, in) })
+		j, err := s.jobs.start(op, p, in, func(jctx context.Context) (any, error) { return op.call(jctx, in) })
 		if err != nil {
 			return outcome{}, err
 		}
@@ -636,8 +706,11 @@ func (s *Server) opHandler(op *Operation) http.HandlerFunc {
 		}
 		qv := r.URL.Query()
 		dryRun = boolParam(qv.Get("dry_run")) || boolParam(r.Header.Get("X-NetTools-Dry-Run"))
-		c := call{op: op, principal: p, input: in, dryRun: dryRun, requestID: reqID,
-			confirm: boolParam(qv.Get("confirm")) || boolParam(r.Header.Get("X-NetTools-Confirm")), q: qv.Get("q")}
+		confirm := strings.TrimSpace(qv.Get("confirm"))
+		if confirm == "" {
+			confirm = strings.TrimSpace(r.Header.Get("X-NetTools-Confirm"))
+		}
+		c := call{op: op, principal: p, input: in, dryRun: dryRun, requestID: reqID, confirm: confirm, q: qv.Get("q")}
 		c.limit, _ = strconv.Atoi(qv.Get("limit"))
 		c.offset, _ = strconv.Atoi(qv.Get("offset"))
 		if wsec, err := strconv.Atoi(qv.Get("wait")); err == nil && wsec > 0 {
@@ -648,35 +721,55 @@ func (s *Server) opHandler(op *Operation) http.HandlerFunc {
 		}
 
 		idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-		var fingerprint string
 		if idemKey != "" && op.Method != "GET" {
+			if len(idemKey) > 200 {
+				fail(BadRequest("Idempotency-Key is too long (max 200)"))
+				return
+			}
 			sum := sha256.Sum256(append(append([]byte(r.URL.RawQuery), 0), body...))
-			fingerprint = hex.EncodeToString(sum[:])
-			storeKey := p.KeyID + "|" + op.ID + "|" + idemKey
-			if prev, ok := s.idem.get(storeKey); ok {
-				if prev.fingerprint != fingerprint {
+			fingerprint := hex.EncodeToString(sum[:])
+			id := idemID(p.KeyID, op.ID, idemKey)
+			prev, created, err := s.store.idemReserve(id, fingerprint)
+			if err != nil {
+				fail(Errorf(http.StatusServiceUnavailable, "unavailable", "idempotency store unavailable, retry later"))
+				return
+			}
+			if !created {
+				switch {
+				case prev.Fingerprint != fingerprint:
 					fail(Conflict("Idempotency-Key reused with a different request"))
-					return
+				case prev.State == "pending":
+					fail(Conflict("a request with this Idempotency-Key is still being processed"))
+				case prev.State == "interrupted":
+					e := Errorf(http.StatusConflict, "outcome_unknown",
+						"a previous attempt with this Idempotency-Key was interrupted by a restart: its outcome is unknown and it was not re-executed; check the devices and the job history, then use a new key")
+					fail(e)
+				default:
+					w.Header().Set("Idempotent-Replay", "true")
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					status = prev.Status
+					w.WriteHeader(prev.Status)
+					_, _ = w.Write(prev.Body)
 				}
-				w.Header().Set("Idempotent-Replay", "true")
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				status = prev.status
-				w.WriteHeader(prev.status)
-				_, _ = w.Write(prev.body)
 				return
 			}
 			out, e := s.invoke(r.Context(), c)
 			var written []byte
+			jobID := ""
 			if e != nil {
 				status = e.Status
 				written = writeError(w, reqID, e)
 			} else {
 				status = out.status
+				jobID, _ = out.meta["job_id"].(string)
 				s.setLocation(w, out)
 				written = writeJSON(w, out.status, envelope{Data: out.data, Meta: out.meta})
 			}
-			if status < 500 {
-				s.idem.put(storeKey, idemEntry{fingerprint: fingerprint, status: status, body: written})
+			// Server errors and confirmation requests can be retried with the same key.
+			if status >= 500 || status == http.StatusPreconditionRequired {
+				s.store.idemRelease(id)
+			} else {
+				s.store.idemComplete(id, status, written, jobID)
 			}
 			return
 		}
@@ -765,46 +858,4 @@ func (l *rateLimiter) blocked(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.recent(ip)) >= maxAuthFailuresPerMinute
-}
-
-type idemEntry struct {
-	fingerprint string
-	status      int
-	body        []byte
-	at          time.Time
-}
-
-type idemStore struct {
-	mu      sync.Mutex
-	entries map[string]idemEntry
-}
-
-func newIdemStore() *idemStore { return &idemStore{entries: map[string]idemEntry{}} }
-
-func (s *idemStore) get(k string) (idemEntry, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, ok := s.entries[k]
-	if ok && time.Since(e.at) > 24*time.Hour {
-		delete(s.entries, k)
-		return idemEntry{}, false
-	}
-	return e, ok
-}
-
-func (s *idemStore) put(k string, e idemEntry) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e.at = time.Now()
-	if len(s.entries) >= 2000 {
-		var oldestKey string
-		var oldest time.Time
-		for key, v := range s.entries {
-			if oldestKey == "" || v.at.Before(oldest) {
-				oldestKey, oldest = key, v.at
-			}
-		}
-		delete(s.entries, oldestKey)
-	}
-	s.entries[k] = e
 }

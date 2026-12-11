@@ -17,7 +17,6 @@ import (
 
 	"nettools/internal/api"
 	"nettools/internal/db"
-	"nettools/internal/logger"
 	"nettools/internal/simdevice"
 
 	"gorm.io/gorm"
@@ -73,6 +72,14 @@ func (r apiResp) list() []any {
 	return l
 }
 
+// confirmToken returns the confirmation token issued by a 428 answer.
+func (r apiResp) confirmToken() string {
+	e, _ := r.Body["error"].(map[string]any)
+	d, _ := e["details"].(map[string]any)
+	s, _ := d["confirmation_token"].(string)
+	return s
+}
+
 func (r apiResp) errCode() string {
 	e, _ := r.Body["error"].(map[string]any)
 	s, _ := e["code"].(string)
@@ -100,15 +107,9 @@ func startTestApp(t *testing.T) (*App, *httptest.Server) {
 	srv := httptest.NewServer(app.apiRt.srv.Handler())
 	t.Cleanup(func() {
 		srv.Close()
-		app.StopAllTasks()
-		if app.sched != nil {
-			app.sched.Stop()
-		}
-		logger.Close()
-		if sqlDB, err := db.DB.DB(); err == nil {
-			sqlDB.Close()
-		}
-		db.DB = nil
+		// Graceful engine stop: database closed and engine lock released, so
+		// that the temporary directory can be removed (Windows).
+		app.stopEngine(5 * time.Second)
 		cancel()
 	})
 	return app, srv
@@ -167,6 +168,7 @@ func TestAPIEndToEndWithSimulatedSwitches(t *testing.T) {
 	r = agent.do("POST", "/api/v1/groups", map[string]any{"name": "Lab"})
 	expect(t, r, 200, "create group")
 	groupID := r.data()["id"].(string)
+	var sw1ID string
 	for _, sw := range []*simdevice.Device{sw1, sw2} {
 		ip := "127.0.0.1"
 		if sw == sw2 {
@@ -174,6 +176,9 @@ func TestAPIEndToEndWithSimulatedSwitches(t *testing.T) {
 		}
 		r = agent.do("POST", "/api/v1/devices", map[string]any{"ip": ip, "hostname": sw.Hostname, "vendor": "cisco", "ssh_port": sw.Port(), "credential_id": credID, "group_id": groupID})
 		expect(t, r, 200, "create device "+sw.Hostname)
+		if sw == sw1 {
+			sw1ID = r.data()["id"].(string)
+		}
 	}
 
 	// 2. Retrieve the inventory.
@@ -240,19 +245,33 @@ func TestAPIEndToEndWithSimulatedSwitches(t *testing.T) {
 		t.Fatalf("dry run changed something: %s", r.Raw)
 	}
 	r = agent.do("POST", "/api/v1/playbooks/"+pbID+"/run", map[string]any{"group_id": groupID})
-	if r.Status != 428 || r.errCode() != "confirmation_required" {
+	if r.Status != 428 || r.errCode() != "confirmation_required" || !strings.HasPrefix(r.confirmToken(), "ntc_") {
 		t.Fatalf("unconfirmed deployment: %d %s", r.Status, r.Raw)
+	}
+	token := r.confirmToken()
+	// The token is bound to the exact call: other targets are refused.
+	r = agent.do("POST", "/api/v1/playbooks/"+pbID+"/run?confirm="+token, map[string]any{"device_ids": []string{sw1ID}})
+	if r.Status != 428 || r.errCode() != "confirmation_mismatch" {
+		t.Fatalf("token reused for other targets: %d %s", r.Status, r.Raw)
+	}
+	if strings.Contains(sw1.RunningConfig(), "192.0.2.123") {
+		t.Fatal("mismatched confirmation changed the device")
 	}
 
 	// 9. Execute the authorized modification.
-	r = agent.do("POST", "/api/v1/playbooks/"+pbID+"/run?confirm=true&wait=60", map[string]any{"group_id": groupID}, "Idempotency-Key", "deploy-ntp-1")
+	r = agent.do("POST", "/api/v1/playbooks/"+pbID+"/run?wait=60", map[string]any{"group_id": groupID}, "Idempotency-Key", "deploy-ntp-1", "X-NetTools-Confirm", token)
 	expect(t, r, 200, "deploy playbook")
 	if r.data()["status"] != "succeeded" || !strings.Contains(sw1.RunningConfig(), "ntp server 192.0.2.123") || !strings.Contains(sw2.RunningConfig(), "ntp server 192.0.2.123") {
 		t.Fatalf("deployment not applied: %s\n%s", r.Raw, sw1.RunningConfig())
 	}
-	replay := agent.do("POST", "/api/v1/playbooks/"+pbID+"/run?confirm=true&wait=60", map[string]any{"group_id": groupID}, "Idempotency-Key", "deploy-ntp-1")
+	replay := agent.do("POST", "/api/v1/playbooks/"+pbID+"/run?wait=60", map[string]any{"group_id": groupID}, "Idempotency-Key", "deploy-ntp-1", "X-NetTools-Confirm", token)
 	if replay.Header.Get("Idempotent-Replay") != "true" {
 		t.Fatalf("idempotent retry re-executed the deployment: %s", replay.Raw)
+	}
+	// A confirmation token is single-use: replaying it is refused.
+	r = agent.do("POST", "/api/v1/playbooks/"+pbID+"/run?wait=60&confirm="+token, map[string]any{"group_id": groupID})
+	if r.Status != 409 || r.errCode() != "confirmation_used" {
+		t.Fatalf("confirmation token replayed: %d %s", r.Status, r.Raw)
 	}
 
 	// 10. History and audit trail.
@@ -347,14 +366,20 @@ func TestAPISecurityGuards(t *testing.T) {
 	if !strings.Contains(string(r.Raw), "would_delete") {
 		t.Fatalf("missing preview: %s", r.Raw)
 	}
-	expect(t, admin.do("DELETE", "/api/v1/devices/"+da+"?confirm=true", nil), 200, "confirmed delete")
+	expect(t, admin.do("DELETE", "/api/v1/devices/"+db2+"?confirm="+r.confirmToken(), nil), 428, "token of another device")
+	r = admin.do("DELETE", "/api/v1/devices/"+da+"?confirm=true", nil) // legacy confirm=true issues a token
+	if r.Status != 428 || r.confirmToken() == "" {
+		t.Fatalf("confirm=true: %d %s", r.Status, r.Raw)
+	}
+	expect(t, admin.do("DELETE", "/api/v1/devices/"+da+"?confirm="+r.confirmToken(), nil), 200, "confirmed delete")
 
 	// Revoked keys stop working immediately.
 	keys := admin.do("GET", "/api/v1/api/keys", nil).list()
 	for _, k := range keys {
 		km := k.(map[string]any)
 		if km["name"] == "reader" {
-			expect(t, admin.do("POST", "/api/v1/api/keys/"+km["id"].(string)+"/revoke?confirm=true", nil), 200, "revoke")
+			r := admin.do("POST", "/api/v1/api/keys/"+km["id"].(string)+"/revoke", nil)
+			expect(t, admin.do("POST", "/api/v1/api/keys/"+km["id"].(string)+"/revoke?confirm="+r.confirmToken(), nil), 200, "revoke")
 		}
 		if _, leaked := km["hash"]; leaked {
 			t.Fatal("key hash exposed")
@@ -421,7 +446,7 @@ func TestAPIOpenAPIAndMCP(t *testing.T) {
 		t.Fatalf("tool call failed: %v", res)
 	}
 	res = rpc("tools/call", map[string]any{"name": "inventory_clear", "arguments": map[string]any{}})
-	if res["isError"] != true || !strings.Contains(fmt.Sprint(res["structuredContent"]), "confirmation_required") {
+	if res["isError"] != true || !strings.Contains(fmt.Sprint(res["content"]), "confirmation_required") {
 		t.Fatalf("destructive MCP call not guarded: %v", res)
 	}
 	res = rpc("tools/call", map[string]any{"name": "inventory_clear", "arguments": map[string]any{"dry_run": true}})
