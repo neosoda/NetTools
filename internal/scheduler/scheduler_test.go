@@ -34,6 +34,7 @@ func TestOccurrenceExecutedOnce(t *testing.T) {
 	if err := logger.Init(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(logger.Close) // Windows cannot remove an open log file
 	job := &models.ScheduledJob{ID: "j1", Name: "backup", JobType: "backup", CronExpression: "0 0 3 * * *", Enabled: true}
 	if err := db.DB.Create(job).Error; err != nil {
 		t.Fatal(err)
