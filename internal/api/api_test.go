@@ -30,6 +30,17 @@ func testServer(t *testing.T, ops ...*Operation) (*Server, *httptest.Server, str
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Close SQLite before TempDir cleanup, particularly on Windows.
+	// HTTP server cleanup is registered later and runs first (LIFO).
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Errorf("close test database: %v", err)
+		}
+	})
 	if err := database.AutoMigrate(&models.APIKey{}); err != nil {
 		t.Fatal(err)
 	}
