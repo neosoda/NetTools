@@ -29,7 +29,7 @@ func Init(appDataDir string) error {
 	if err := db.AutoMigrate(
 		&models.Device{}, &models.DeviceGroup{}, &models.Credential{}, &models.Backup{}, &models.ScheduledJob{},
 		&models.AuditLog{}, &models.AuditRule{}, &models.AuditResult{}, &models.Playbook{},
-		&models.PlaybookExecution{}, &models.SchemaMigration{},
+		&models.PlaybookExecution{}, &models.SchemaMigration{}, &models.APIKey{},
 	); err != nil {
 		return fmt.Errorf("failed to migrate database: %w", err)
 	}
