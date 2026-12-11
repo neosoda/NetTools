@@ -8,6 +8,25 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
+### Ajouts
+- **API REST et serveur MCP** : toutes les fonctions métier de NetTools sont pilotables par API (`/api/v1`) et par MCP (`/mcp`) avec le même moteur que l'interface. Fonctions incluses :
+  - Contrat OpenAPI 3.1 et Swagger UI embarqué hors ligne.
+  - Catalogue `/capabilities` pour les agents IA.
+  - Tâches asynchrones avec progression SSE et annulation.
+  - Simulation (`dry_run`) et confirmation obligatoire des opérations destructives.
+  - Idempotence, pagination et recherche.
+
+  Voir [docs/api](docs/api/README.md).
+- **Sécurité de l'API** :
+  - API désactivée par défaut et locale (`127.0.0.1`) ; TLS obligatoire pour un accès distant, avec liste de réseaux autorisés.
+  - Clés révocables et expirables, stockées sous forme d'empreinte.
+  - Scopes granulaires (profils lecture, opérateur, administrateur) et restriction par groupe d'équipements.
+  - Secrets jamais renvoyés et sauvegardes masquées par défaut.
+  - Audit de chaque action, limitation de débit et de concurrence, validation stricte des entrées.
+- **Page API** dans l'application : activation, adresse et port, clés et permissions, requêtes et tâches API, journal d'audit, lien Swagger et exemples à copier.
+- **Mode service** `--headless`, création de clé en ligne de commande (`--create-api-key`), passerelle MCP stdio (`--mcp-stdio`).
+- Commutateurs SSH simulés (`tools/simswitch`) et exemples PowerShell, Python et cURL pour essayer l'API sans équipement réel.
+
 ### Maintenance
 - Workflow GitHub Actions `release.yml` : publication automatique de la release Windows (exe versionné + SHA-256) lorsque la version de `wails.json` change sur `master`.
 

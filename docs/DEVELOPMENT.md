@@ -88,13 +88,18 @@ des connexions de laboratoire en loopback.
 | Commande | Périmètre |
 | --- | --- |
 | `npm test` ou `make test` | Backend et façade `App`, sans le démarrage graphique Wails |
-| `npm run test:app` | Tests d'inventaire de la façade applicative |
+| `npm run test:app` | Tests de la façade applicative et de l'API de bout en bout (commutateurs SSH simulés) |
 | `npm run typecheck` | TypeScript installé dans le frontend, sans téléchargement opportuniste |
 | `npm run vet` | Analyse Go des packages internes |
 | `make vet-desktop` | `go vet ./...`, avec les prérequis desktop de la plateforme |
 | `make lint` | Analyse Go et TypeScript |
 | `make ci` | Contrôles portables locaux ; la CI GitHub ajoute Windows et les scanners |
 | `go mod verify` | Intégrité des modules présents dans le cache |
+
+Après une modification d'opération API, régénérez le contrat versionné
+`docs/api/openapi.json` : `NETTOOLS_UPDATE_OPENAPI=1 go test -run
+TestAPIOpenAPISnapshot .` (le test échoue sinon). `go run ./tools/simswitch`
+démarre des commutateurs SSH simulés pour essayer l'API à la main.
 
 Exécutez les tests ciblés après une modification métier. Les bindings sous
 `frontend/wailsjs/` sont générés : ne les corrigez pas à la main. Wails peut les

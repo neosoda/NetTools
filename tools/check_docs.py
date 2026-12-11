@@ -12,6 +12,7 @@ CURRENT = [
     "SUPPORT.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "THIRD_PARTY_NOTICES.md",
     "build/README.md", "docs/README.md", "docs/DEVELOPMENT.md",
     "docs/ARCHITECTURE.md", "docs/OPEN_SOURCE_AUDIT.md", "docs/GITHUB_PRESENTATION.md",
+    "docs/api/README.md", "docs/api/AGENTS_IA.md", "docs/api/COUVERTURE.md",
     "Notice_NetTools_page.html", "tools/notice_rendered.html",
 ]
 

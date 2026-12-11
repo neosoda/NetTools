@@ -5,6 +5,7 @@
 ```mermaid
 flowchart LR
     UI[React et TypeScript] <--> Bridge[Façade Wails : App]
+    Clients[Scripts et agents IA] --> API[API REST /api/v1 et MCP] --> Bridge
     Bridge --> SNMP[Découverte SNMP]
     Bridge --> SSH[Sessions SSH et backups]
     Bridge --> Audit[Audit et comparaison]
@@ -21,6 +22,10 @@ et transmet des événements de progression. Le frontend n'est pas une applicati
 web complète utilisable avec le seul serveur Vite : ses opérations métier
 requièrent les bindings et le runtime Wails.
 
+L'API (`internal/api`, opérations déclarées dans `api_ops.go`) appelle les
+mêmes méthodes de `App` que l'interface ; `headless.go` permet de lancer le
+moteur et l'API sans fenêtre. Voir [la documentation de l'API](api/README.md).
+
 ## Responsabilités
 
 | Répertoire | Responsabilité |
@@ -35,6 +40,8 @@ requièrent les bindings et le runtime Wails.
 | `internal/scheduler` | Validation et déclenchement des tâches cron pendant la session applicative. |
 | `internal/secret` | DPAPI Windows et fallback AES hors Windows. |
 | `internal/logger` | Journaux fichiers et événements. |
+| `internal/api` | Registre des opérations, REST, OpenAPI, MCP, clés API, tâches et SSE. |
+| `internal/simdevice` | Équipement SSH simulé pour les tests et `tools/simswitch`. |
 | `frontend/src` | Pages React, composants, contextes et wrappers des appels backend. |
 | `frontend/wailsjs` | Contrats et runtime générés : ne pas modifier à la main. |
 

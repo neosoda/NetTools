@@ -10,6 +10,9 @@ commandes de sa branche de développement.
 - [Guide utilisateur de référence](../NOTICE.md).
 - [Notice HTML autonome](../Notice_NetTools_page.html) : à ouvrir localement dans un navigateur.
 - [Support et diagnostic](../SUPPORT.md).
+- [API REST et MCP](api/README.md) : [agents IA](api/AGENTS_IA.md),
+  [matrice de couverture](api/COUVERTURE.md), [OpenAPI](api/openapi.json) et
+  [exemples](api/examples/).
 - [Sécurité et signalement confidentiel](../SECURITY.md).
 
 ## Développer et contribuer
