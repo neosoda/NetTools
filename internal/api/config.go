@@ -23,11 +23,16 @@ type Config struct {
 	RateLimitPerMinute  int   `json:"rate_limit_per_minute" doc:"Requests per minute and per key (default 240)."`
 	MaxConcurrentJobs   int   `json:"max_concurrent_jobs" doc:"Maximum simultaneous API jobs (default 4)."`
 	MaxBodyBytes        int64 `json:"max_body_bytes" doc:"Maximum request body size (default 10 MiB)."`
+	// Retention of the persistent job history.
+	JobRetentionDays int `json:"job_retention_days" doc:"Days a finished API job is kept (default 30)."`
+	JobRetentionMax  int `json:"job_retention_max" doc:"Maximum finished API jobs kept (default 2000)."`
+	ResultMaxBytes   int `json:"result_max_bytes" doc:"Largest job result kept in the history (default 1 MiB); larger results stay available until restart only."`
 }
 
 // DefaultConfig returns the secure default: disabled, loopback only.
 func DefaultConfig() Config {
-	return Config{ListenAddress: "127.0.0.1", Port: 8742, RateLimitPerMinute: 240, MaxConcurrentJobs: 4, MaxBodyBytes: 10 << 20}
+	return Config{ListenAddress: "127.0.0.1", Port: 8742, RateLimitPerMinute: 240, MaxConcurrentJobs: 4, MaxBodyBytes: 10 << 20,
+		JobRetentionDays: 30, JobRetentionMax: 2000, ResultMaxBytes: 1 << 20}
 }
 
 // Normalize fills defaults.
@@ -48,6 +53,15 @@ func (c *Config) Normalize() {
 	}
 	if c.MaxBodyBytes <= 0 {
 		c.MaxBodyBytes = d.MaxBodyBytes
+	}
+	if c.JobRetentionDays <= 0 {
+		c.JobRetentionDays = d.JobRetentionDays
+	}
+	if c.JobRetentionMax <= 0 {
+		c.JobRetentionMax = d.JobRetentionMax
+	}
+	if c.ResultMaxBytes <= 0 {
+		c.ResultMaxBytes = d.ResultMaxBytes
 	}
 }
 

@@ -1,5 +1,48 @@
 export namespace api {
 	
+	export class ClientActivity {
+	    key_name: string;
+	    key_id: string;
+	    source: string;
+	    remote: string;
+	    requests: number;
+	    errors: number;
+	    // Go type: time
+	    last_seen: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClientActivity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key_name = source["key_name"];
+	        this.key_id = source["key_id"];
+	        this.source = source["source"];
+	        this.remote = source["remote"];
+	        this.requests = source["requests"];
+	        this.errors = source["errors"];
+	        this.last_seen = this.convertValues(source["last_seen"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Config {
 	    enabled: boolean;
 	    listen_address: string;
@@ -11,6 +54,9 @@ export namespace api {
 	    rate_limit_per_minute: number;
 	    max_concurrent_jobs: number;
 	    max_body_bytes: number;
+	    job_retention_days: number;
+	    job_retention_max: number;
+	    result_max_bytes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -28,13 +74,68 @@ export namespace api {
 	        this.rate_limit_per_minute = source["rate_limit_per_minute"];
 	        this.max_concurrent_jobs = source["max_concurrent_jobs"];
 	        this.max_body_bytes = source["max_body_bytes"];
+	        this.job_retention_days = source["job_retention_days"];
+	        this.job_retention_max = source["job_retention_max"];
+	        this.result_max_bytes = source["result_max_bytes"];
 	    }
+	}
+	export class Confirmation {
+	    token: string;
+	    key_id: string;
+	    key_name: string;
+	    operation: string;
+	    status: string;
+	    summary?: number[];
+	    decided_by?: string;
+	    // Go type: time
+	    decided_at?: any;
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    expires_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Confirmation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.key_id = source["key_id"];
+	        this.key_name = source["key_name"];
+	        this.operation = source["operation"];
+	        this.status = source["status"];
+	        this.summary = source["summary"];
+	        this.decided_by = source["decided_by"];
+	        this.decided_at = this.convertValues(source["decided_at"], null);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.expires_at = this.convertValues(source["expires_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class CreateKeyRequest {
 	    name: string;
 	    scopes: string[];
 	    allowed_group_ids: string[];
 	    expires_in_days: number;
+	    require_approval: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CreateKeyRequest(source);
@@ -46,6 +147,7 @@ export namespace api {
 	        this.scopes = source["scopes"];
 	        this.allowed_group_ids = source["allowed_group_ids"];
 	        this.expires_in_days = source["expires_in_days"];
+	        this.require_approval = source["require_approval"];
 	    }
 	}
 	export class KeyView {
@@ -64,6 +166,7 @@ export namespace api {
 	    last_used_at?: any;
 	    last_used_ip: string;
 	    active: boolean;
+	    require_approval: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new KeyView(source);
@@ -82,6 +185,7 @@ export namespace api {
 	        this.last_used_at = this.convertValues(source["last_used_at"], null);
 	        this.last_used_ip = source["last_used_ip"];
 	        this.active = source["active"];
+	        this.require_approval = source["require_approval"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -114,6 +218,113 @@ export namespace api {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.key = source["key"];
 	        this.info = this.convertValues(source["info"], KeyView);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Status {
+	    running: boolean;
+	    enabled: boolean;
+	    address: string;
+	    base_url: string;
+	    docs_url: string;
+	    openapi_url: string;
+	    mcp_url: string;
+	    tls: boolean;
+	    loopback: boolean;
+	    // Go type: time
+	    started_at?: any;
+	    last_error: string;
+	    in_flight: number;
+	    sse_clients: number;
+	    jobs: Record<string, number>;
+	    total_requests: number;
+	    operations: number;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.running = source["running"];
+	        this.enabled = source["enabled"];
+	        this.address = source["address"];
+	        this.base_url = source["base_url"];
+	        this.docs_url = source["docs_url"];
+	        this.openapi_url = source["openapi_url"];
+	        this.mcp_url = source["mcp_url"];
+	        this.tls = source["tls"];
+	        this.loopback = source["loopback"];
+	        this.started_at = this.convertValues(source["started_at"], null);
+	        this.last_error = source["last_error"];
+	        this.in_flight = source["in_flight"];
+	        this.sse_clients = source["sse_clients"];
+	        this.jobs = source["jobs"];
+	        this.total_requests = source["total_requests"];
+	        this.operations = source["operations"];
+	        this.version = source["version"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class EngineStatus {
+	    version: string;
+	    engine: Record<string, any>;
+	    api: Status;
+	    jobs: Record<string, number>;
+	    pending_approvals: number;
+	    clients: ClientActivity[];
+	    goroutines: number;
+	    memory_mb: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EngineStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.engine = source["engine"];
+	        this.api = this.convertValues(source["api"], Status);
+	        this.jobs = source["jobs"];
+	        this.pending_approvals = source["pending_approvals"];
+	        this.clients = this.convertValues(source["clients"], ClientActivity);
+	        this.goroutines = source["goroutines"];
+	        this.memory_mb = source["memory_mb"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -185,6 +396,8 @@ export namespace api {
 	    finished_at?: any;
 	    event_count: number;
 	    result?: any;
+	    result_truncated?: boolean;
+	    persisted?: boolean;
 	    error?: Error;
 	    links: JobLinks;
 	
@@ -209,6 +422,8 @@ export namespace api {
 	        this.finished_at = this.convertValues(source["finished_at"], null);
 	        this.event_count = source["event_count"];
 	        this.result = source["result"];
+	        this.result_truncated = source["result_truncated"];
+	        this.persisted = source["persisted"];
 	        this.error = this.convertValues(source["error"], Error);
 	        this.links = this.convertValues(source["links"], JobLinks);
 	    }
@@ -298,69 +513,6 @@ export namespace api {
 	        this.scope = source["scope"];
 	        this.description = source["description"];
 	    }
-	}
-	export class Status {
-	    running: boolean;
-	    enabled: boolean;
-	    address: string;
-	    base_url: string;
-	    docs_url: string;
-	    openapi_url: string;
-	    mcp_url: string;
-	    tls: boolean;
-	    loopback: boolean;
-	    // Go type: time
-	    started_at?: any;
-	    last_error: string;
-	    in_flight: number;
-	    sse_clients: number;
-	    jobs: Record<string, number>;
-	    total_requests: number;
-	    operations: number;
-	    version: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Status(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.running = source["running"];
-	        this.enabled = source["enabled"];
-	        this.address = source["address"];
-	        this.base_url = source["base_url"];
-	        this.docs_url = source["docs_url"];
-	        this.openapi_url = source["openapi_url"];
-	        this.mcp_url = source["mcp_url"];
-	        this.tls = source["tls"];
-	        this.loopback = source["loopback"];
-	        this.started_at = this.convertValues(source["started_at"], null);
-	        this.last_error = source["last_error"];
-	        this.in_flight = source["in_flight"];
-	        this.sse_clients = source["sse_clients"];
-	        this.jobs = source["jobs"];
-	        this.total_requests = source["total_requests"];
-	        this.operations = source["operations"];
-	        this.version = source["version"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 
 }
@@ -501,6 +653,50 @@ export namespace diff {
 
 }
 
+export namespace enginelock {
+	
+	export class Info {
+	    pid: number;
+	    mode: string;
+	    version: string;
+	    // Go type: time
+	    started_at: any;
+	    api_url?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pid = source["pid"];
+	        this.mode = source["mode"];
+	        this.version = source["version"];
+	        this.started_at = this.convertValues(source["started_at"], null);
+	        this.api_url = source["api_url"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace main {
 	
 	export class APIOverview {
@@ -574,6 +770,8 @@ export namespace main {
 	    max_workers: number;
 	    log_retention_days: number;
 	    ephemeral_inventory: boolean;
+	    ssh_host_key_policy: string;
+	    allowed_networks: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -587,6 +785,8 @@ export namespace main {
 	        this.max_workers = source["max_workers"];
 	        this.log_retention_days = source["log_retention_days"];
 	        this.ephemeral_inventory = source["ephemeral_inventory"];
+	        this.ssh_host_key_policy = source["ssh_host_key_policy"];
+	        this.allowed_networks = source["allowed_networks"];
 	    }
 	}
 	export class AuditLogQuery {
@@ -683,6 +883,54 @@ export namespace main {
 	        this.trim_trailing = source["trim_trailing"];
 	    }
 	}
+	export class EngineConnection {
+	    mode: string;
+	    state: string;
+	    url: string;
+	    holder?: enginelock.Info;
+	    engine_mode?: string;
+	    engine_version?: string;
+	    key_name?: string;
+	    message?: string;
+	    can_use_local: boolean;
+	    detected?: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new EngineConnection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.state = source["state"];
+	        this.url = source["url"];
+	        this.holder = this.convertValues(source["holder"], enginelock.Info);
+	        this.engine_mode = source["engine_mode"];
+	        this.engine_version = source["engine_version"];
+	        this.key_name = source["key_name"];
+	        this.message = source["message"];
+	        this.can_use_local = source["can_use_local"];
+	        this.detected = source["detected"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class PlaybookRunRequest {
 	    playbook_id: string;
 	    device_ids: string[];
@@ -731,6 +979,52 @@ export namespace main {
 	        this.commands = source["commands"];
 	    }
 	}
+	export class SSHHostKeyView {
+	    endpoint: string;
+	    key_type: string;
+	    fingerprint: string;
+	    status: string;
+	    pending_type?: string;
+	    pending_fingerprint?: string;
+	    // Go type: time
+	    first_seen_at: any;
+	    // Go type: time
+	    last_seen_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new SSHHostKeyView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.endpoint = source["endpoint"];
+	        this.key_type = source["key_type"];
+	        this.fingerprint = source["fingerprint"];
+	        this.status = source["status"];
+	        this.pending_type = source["pending_type"];
+	        this.pending_fingerprint = source["pending_fingerprint"];
+	        this.first_seen_at = this.convertValues(source["first_seen_at"], null);
+	        this.last_seen_at = this.convertValues(source["last_seen_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ScanRequest {
 	    cidr: string;
 	    ip_list: string[];
@@ -751,6 +1045,24 @@ export namespace main {
 	        this.credential_id = source["credential_id"];
 	        this.workers = source["workers"];
 	        this.timeout_sec = source["timeout_sec"];
+	    }
+	}
+	export class SelfTestCheck {
+	    name: string;
+	    ok: boolean;
+	    level: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SelfTestCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.ok = source["ok"];
+	        this.level = source["level"];
+	        this.detail = source["detail"];
 	    }
 	}
 
@@ -1040,6 +1352,7 @@ export namespace models {
 	    // Go type: time
 	    last_connectivity_check_at?: any;
 	    connectivity_status: string;
+	    host_key_policy: string;
 	    // Go type: time
 	    created_at: any;
 	    // Go type: time
@@ -1073,6 +1386,7 @@ export namespace models {
 	        this.last_seen_at = this.convertValues(source["last_seen_at"], null);
 	        this.last_connectivity_check_at = this.convertValues(source["last_connectivity_check_at"], null);
 	        this.connectivity_status = source["connectivity_status"];
+	        this.host_key_policy = source["host_key_policy"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	        this.updated_at = this.convertValues(source["updated_at"], null);
 	    }

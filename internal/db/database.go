@@ -16,26 +16,54 @@ var DB *gorm.DB
 
 func Ready() bool { return DB != nil }
 
+// open opens the database of a data directory. Pragmas are applied to every
+// pooled connection: WAL lets readers work while a writer commits (GUI, API
+// and scheduler run concurrently), and busy_timeout makes concurrent writers
+// wait instead of failing.
+func open(appDataDir string) (*gorm.DB, error) {
+	dsn := filepath.Join(appDataDir, "nettools.db") + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	return gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+}
+
+// OpenExisting opens the database of a data directory used by a running
+// engine, without migrating it (e.g. to provision a key for the interface).
+func OpenExisting(appDataDir string) (*gorm.DB, error) {
+	if _, err := os.Stat(filepath.Join(appDataDir, "nettools.db")); err != nil {
+		return nil, err
+	}
+	return open(appDataDir)
+}
+
 func Init(appDataDir string) error {
-	dbPath := filepath.Join(appDataDir, "nettools.db")
 	if err := os.MkdirAll(appDataDir, 0700); err != nil {
 		return fmt.Errorf("failed to create data dir: %w", err)
 	}
-	db, err := gorm.Open(sqlite.Open(dbPath+"?_journal_mode=WAL&_busy_timeout=5000"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := open(appDataDir)
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
-	db.Exec("PRAGMA foreign_keys = ON")
 	if err := db.AutoMigrate(
 		&models.Device{}, &models.DeviceGroup{}, &models.Credential{}, &models.Backup{}, &models.ScheduledJob{},
 		&models.AuditLog{}, &models.AuditRule{}, &models.AuditResult{}, &models.Playbook{},
 		&models.PlaybookExecution{}, &models.SchemaMigration{}, &models.APIKey{},
+		&models.APIJob{}, &models.APIIdempotency{}, &models.APIConfirmation{}, &models.SSHHostKey{},
 	); err != nil {
 		return fmt.Errorf("failed to migrate database: %w", err)
 	}
 	DB = db
 	seedAuditRules(db)
 	return nil
+}
+
+// Close releases the database connections.
+func Close() {
+	if DB == nil {
+		return
+	}
+	if sqlDB, err := DB.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+	DB = nil
 }
 
 func seedAuditRules(db *gorm.DB) {

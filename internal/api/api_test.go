@@ -153,7 +153,7 @@ func TestEngineEventsAttachToJobs(t *testing.T) {
 		})
 	s, _, _ := testServer(t, op)
 	srv = s
-	j, err := s.jobs.start(op, &Principal{KeyID: "k"}, func(ctx context.Context) (any, error) { return op.call(ctx, &NoInput{}) })
+	j, err := s.jobs.start(op, &Principal{KeyID: "k"}, nil, func(ctx context.Context) (any, error) { return op.call(ctx, &NoInput{}) })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
-  Plug, Power, Save, KeyRound, Copy, Ban, BookOpen, Activity, ListChecks, ShieldAlert,
-  RefreshCw, Code2, StopCircle, Plus, Lock, Globe,
+  Plug, Power, Save, KeyRound, Ban, BookOpen, Activity, ListChecks, ShieldAlert,
+  Code2, Plus, Lock, Globe, Gauge, UserCheck, Bot, Stethoscope, Settings2,
 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import Button from '../components/Button'
@@ -11,17 +11,23 @@ import Modal from '../components/Modal'
 import StatusBadge from '../components/StatusBadge'
 import backend from '../lib/backend'
 import { useToast } from '../components/Toast'
-import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
 import { cn } from '../lib/utils'
+import {
+  ApprovalsPanel, Card, ClientsPanel, CodeBlock, CopyButton, DiagnosticsPanel, JobsPanel, OverviewPanel, fmtDate,
+} from './ApiPanels'
 
-type Tab = 'server' | 'keys' | 'activity' | 'audit' | 'examples'
+type Tab = 'overview' | 'jobs' | 'approvals' | 'keys' | 'clients' | 'diagnostics' | 'audit' | 'server' | 'docs'
 
 const tabs: { id: Tab; label: string; icon: typeof Plug }[] = [
-  { id: 'server', label: 'Serveur', icon: Power },
-  { id: 'keys', label: 'Clés API', icon: KeyRound },
-  { id: 'activity', label: 'Activité', icon: Activity },
-  { id: 'audit', label: "Journal d'audit", icon: ShieldAlert },
-  { id: 'examples', label: 'Exemples', icon: Code2 },
+  { id: 'overview', label: 'Moteur', icon: Gauge },
+  { id: 'jobs', label: 'Tâches', icon: Activity },
+  { id: 'approvals', label: 'Approbations', icon: UserCheck },
+  { id: 'keys', label: 'Clés', icon: KeyRound },
+  { id: 'clients', label: 'Clients IA', icon: Bot },
+  { id: 'diagnostics', label: 'Diagnostic', icon: Stethoscope },
+  { id: 'audit', label: 'Audit', icon: ShieldAlert },
+  { id: 'server', label: 'Configuration', icon: Settings2 },
+  { id: 'docs', label: 'Docs', icon: Code2 },
 ]
 
 const presetLabels: Record<string, { label: string; help: string }> = {
@@ -31,54 +37,9 @@ const presetLabels: Record<string, { label: string; help: string }> = {
   custom: { label: 'Personnalisé', help: 'Choisir chaque permission.' },
 }
 
-function Card({ title, dot = 'bg-blue-500', actions, children }: { title: string; dot?: string; actions?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="bg-slate-900/40 backdrop-blur-md border border-white/[0.05] rounded-2xl shadow-xl overflow-hidden">
-      <div className="px-6 py-4 border-b border-white/[0.04] flex justify-between items-center bg-slate-950/40">
-        <h2 className="text-sm font-bold text-slate-200 uppercase tracking-widest flex items-center gap-2">
-          <span className={cn('w-1.5 h-1.5 rounded-full', dot)} />
-          {title}
-        </h2>
-        {actions}
-      </div>
-      <div className="p-6">{children}</div>
-    </div>
-  )
-}
-
-function fmtDate(v?: string | null) {
-  if (!v) return '—'
-  const d = new Date(v)
-  return isNaN(d.getTime()) || d.getFullYear() < 2000 ? '—' : d.toLocaleString('fr-FR')
-}
-
-function CopyButton({ text, label = 'Copier' }: { text: string; label?: string }) {
-  const { toast } = useToast()
-  return (
-    <Button size="sm" variant="ghost" className="bg-white/[0.03]" onClick={async () => {
-      try { await ClipboardSetText(text) } catch { await navigator.clipboard?.writeText(text) }
-      toast('Copié dans le presse-papiers', 'success')
-    }}>
-      <Copy className="w-3.5 h-3.5" /> {label}
-    </Button>
-  )
-}
-
-function CodeBlock({ title, code }: { title: string; code: string }) {
-  return (
-    <div className="rounded-xl border border-white/[0.06] bg-slate-950/60 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-white/[0.04]">
-        <span className="text-xs font-semibold text-slate-400">{title}</span>
-        <CopyButton text={code} />
-      </div>
-      <pre className="p-4 text-xs text-slate-300 font-mono overflow-x-auto whitespace-pre">{code}</pre>
-    </div>
-  )
-}
-
 export default function ApiPage() {
   const { toast } = useToast()
-  const [tab, setTab] = useState<Tab>('server')
+  const [tab, setTab] = useState<Tab>('overview')
   const [cfg, setCfg] = useState<any>(null)
   const [cidrs, setCidrs] = useState('')
   const [showCreate, setShowCreate] = useState(false)
@@ -92,13 +53,11 @@ export default function ApiPage() {
   const { data: scopes } = useQuery({ queryKey: ['api-scopes'], queryFn: () => backend.GetAPIScopes() })
   const { data: groups = [] } = useQuery({ queryKey: ['groups'], queryFn: () => backend.GetDeviceGroups() })
   const { data: requests = [] } = useQuery({
-    queryKey: ['api-requests'], queryFn: () => backend.GetAPIRequests(200), enabled: tab === 'activity', refetchInterval: tab === 'activity' ? 3000 : false,
+    queryKey: ['api-requests'], queryFn: () => backend.GetAPIRequests(200), enabled: tab === 'audit', refetchInterval: tab === 'audit' ? 3000 : false,
   })
-  const { data: jobs = [], refetch: refetchJobs } = useQuery({
-    queryKey: ['api-jobs'], queryFn: () => backend.GetAPIJobs(), enabled: tab === 'activity', refetchInterval: tab === 'activity' ? 3000 : false,
-  })
+  const { data: pendingApprovals = [] } = useQuery({ queryKey: ['api-approvals', 'pending'], queryFn: () => backend.GetAPIApprovals('pending'), refetchInterval: 5000 })
   const { data: auditLogs = [] } = useQuery({
-    queryKey: ['api-audit'], queryFn: () => backend.GetAuditLogs({ action: 'api', limit: 300, offset: 0 } as any), enabled: tab === 'audit', refetchInterval: tab === 'audit' ? 5000 : false,
+    queryKey: ['api-audit'], queryFn: () => backend.GetAuditLogs({ limit: 500, offset: 0 } as any), enabled: tab === 'audit', refetchInterval: tab === 'audit' ? 5000 : false,
   })
 
   const status: any = (overview as any)?.status
@@ -153,17 +112,26 @@ export default function ApiPage() {
         }
       />
 
-      <div className="px-6 pt-4 flex gap-2 border-b border-white/[0.04]">
+      <div className="px-6 pt-4 flex gap-1 border-b border-white/[0.04] overflow-x-auto">
         {tabs.map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setTab(id)}
-            className={cn('flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-t-xl border-b-2 transition-colors',
+            className={cn('flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded-t-xl border-b-2 transition-colors whitespace-nowrap',
               tab === id ? 'border-blue-500 text-blue-400 bg-blue-500/5' : 'border-transparent text-slate-400 hover:text-slate-200')}>
             <Icon className="w-4 h-4" /> {label}
+            {id === 'approvals' && (pendingApprovals as any[]).length > 0 && (
+              <span className="ml-1 min-w-5 px-1.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{(pendingApprovals as any[]).length}</span>
+            )}
           </button>
         ))}
       </div>
 
       <div className="flex-1 overflow-auto p-6 space-y-6 max-w-6xl mx-auto w-full">
+        {tab === 'overview' && <OverviewPanel baseURL={baseURL} running={running} />}
+        {tab === 'jobs' && <JobsPanel />}
+        {tab === 'approvals' && <ApprovalsPanel />}
+        {tab === 'clients' && <ClientsPanel baseURL={baseURL} />}
+        {tab === 'diagnostics' && <DiagnosticsPanel />}
+
         {tab === 'server' && cfg && (
           <>
             <Card title="Serveur API" actions={
@@ -195,7 +163,7 @@ export default function ApiPage() {
                   onChange={e => setCfg({ ...cfg, disable_confirmation: !e.target.checked })} />
                 <span>
                   <span className="block font-medium text-slate-200">Exiger une confirmation pour les opérations destructrices</span>
-                  <span className="text-xs text-slate-500">Suppressions, déploiements de playbooks et commandes de configuration exigent confirm=true, après un aperçu (dry-run). Recommandé.</span>
+                  <span className="text-xs text-slate-500">Suppressions, déploiements de playbooks et commandes de configuration renvoient d'abord un aperçu et un jeton à usage unique, lié à la requête exacte ; seul ce jeton permet l'exécution. Recommandé.</span>
                 </span>
               </label>
               <div className="pt-5">
@@ -205,36 +173,6 @@ export default function ApiPage() {
               </div>
             </Card>
 
-            <Card title="Points d'accès" dot="bg-emerald-500">
-              <div className="space-y-3">
-                {[
-                  ['API REST', `${baseURL}/api/v1`],
-                  ['Swagger UI', `${baseURL}/api/docs/`],
-                  ['OpenAPI 3.1', `${baseURL}/api/v1/openapi.json`],
-                  ['Serveur MCP', `${baseURL}/mcp`],
-                  ['Capacités (agents IA)', `${baseURL}/api/v1/capabilities`],
-                ].map(([label, url]) => (
-                  <div key={label} className="flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl bg-slate-950/40 border border-white/[0.04]">
-                    <span className="text-xs font-semibold text-slate-400 w-48">{label}</span>
-                    <code className="flex-1 text-xs text-blue-300 font-mono truncate">{url}</code>
-                    <CopyButton text={url} />
-                  </div>
-                ))}
-              </div>
-              <div className="grid grid-cols-4 gap-4 mt-6">
-                {[
-                  ['Opérations', status?.operations ?? 0],
-                  ['Requêtes traitées', status?.total_requests ?? 0],
-                  ['Requêtes en cours', status?.in_flight ?? 0],
-                  ['Clients SSE', status?.sse_clients ?? 0],
-                ].map(([label, value]) => (
-                  <div key={label as string} className="rounded-xl bg-slate-950/40 border border-white/[0.04] px-4 py-3">
-                    <p className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">{label}</p>
-                    <p className="text-2xl font-bold text-slate-100 mt-1">{value as number}</p>
-                  </div>
-                ))}
-              </div>
-            </Card>
           </>
         )}
 
@@ -253,7 +191,9 @@ export default function ApiPage() {
                 <tbody className="divide-y divide-white/[0.03]">
                   {(keys as any[]).map((k: any) => (
                     <tr key={k.id} className={cn(!k.active && 'opacity-50')}>
-                      <td className="py-2.5 px-3 font-semibold text-slate-200">{k.name}</td>
+                      <td className="py-2.5 px-3 font-semibold text-slate-200">{k.name}
+                        {k.require_approval && <span className="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-500/30 text-amber-300 bg-amber-500/10">approbation requise</span>}
+                      </td>
                       <td className="py-2.5 px-3 font-mono text-xs text-slate-400">{k.prefix}</td>
                       <td className="py-2.5 px-3 text-xs text-slate-300 max-w-xs">
                         {k.scopes.includes('*') ? <span className="text-amber-300 font-semibold">Administrateur (*)</span> : `${k.scopes.length} permission(s)`}
@@ -282,39 +222,8 @@ export default function ApiPage() {
           </Card>
         )}
 
-        {tab === 'activity' && (
+        {tab === 'audit' && (
           <>
-            <Card title="Tâches API" dot="bg-amber-500" actions={<Button size="sm" variant="ghost" onClick={() => refetchJobs()}><RefreshCw className="w-3.5 h-3.5" /></Button>}>
-              {(jobs as any[]).length === 0 ? <p className="text-sm text-slate-500 text-center py-6">Aucune tâche lancée par l'API.</p> : (
-                <table className="w-full text-sm">
-                  <thead><tr className="text-slate-400 border-b border-white/[0.04] text-[11px] uppercase tracking-wider">
-                    <th className="text-left py-2 px-3">Opération</th><th className="text-left py-2 px-3">Clé</th><th className="text-left py-2 px-3">Progression</th>
-                    <th className="text-left py-2 px-3">Statut</th><th className="text-left py-2 px-3">Créée</th><th />
-                  </tr></thead>
-                  <tbody className="divide-y divide-white/[0.03]">
-                    {(jobs as any[]).map((j: any) => (
-                      <tr key={j.id}>
-                        <td className="py-2 px-3 font-mono text-xs text-slate-200">{j.operation}</td>
-                        <td className="py-2 px-3 text-xs text-slate-400">{j.key_name || '—'} <span className="text-slate-600">{j.source}</span></td>
-                        <td className="py-2 px-3 w-48">
-                          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div className="h-full bg-blue-500 transition-all" style={{ width: `${j.percent}%` }} /></div>
-                          <span className="text-[10px] text-slate-500">{j.percent}% {j.total ? `· ${j.done}/${j.total}` : ''}</span>
-                        </td>
-                        <td className="py-2 px-3"><StatusBadge status={j.status === 'succeeded' ? 'success' : j.status} /></td>
-                        <td className="py-2 px-3 text-xs text-slate-400">{fmtDate(j.created_at)}</td>
-                        <td className="py-2 px-3 text-right">
-                          {(j.status === 'running' || j.status === 'queued') && (
-                            <Button size="sm" variant="ghost" className="text-red-400" onClick={() => backend.CancelAPIJob(j.id).then(() => refetchJobs())}>
-                              <StopCircle className="w-3.5 h-3.5" /> Annuler
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </Card>
             <Card title="Dernières requêtes" dot="bg-cyan-500">
               {(requests as any[]).length === 0 ? <p className="text-sm text-slate-500 text-center py-6">Aucune requête depuis le démarrage.</p> : (
                 <div className="max-h-[480px] overflow-auto">
@@ -340,10 +249,6 @@ export default function ApiPage() {
                 </div>
               )}
             </Card>
-          </>
-        )}
-
-        {tab === 'audit' && (
           <Card title="Journal d'audit de l'API" dot="bg-red-500">
             <p className="text-xs text-slate-500 mb-4">Actions de modification, d'exécution, refus d'accès et gestion des clés. Les secrets ne sont jamais journalisés.</p>
             <div className="max-h-[560px] overflow-auto">
@@ -352,7 +257,7 @@ export default function ApiPage() {
                   <th className="text-left py-2 px-2">Date</th><th className="text-left py-2 px-2">Action</th><th className="text-left py-2 px-2">Statut</th><th className="text-left py-2 px-2">Détails</th>
                 </tr></thead>
                 <tbody className="divide-y divide-white/[0.03]">
-                  {(auditLogs as any[]).filter((l: any) => l.action.startsWith('api')).map((l: any) => (
+                  {(auditLogs as any[]).filter((l: any) => /^(api|desktop_call|ssh_hostkey)/.test(l.action)).map((l: any) => (
                     <tr key={l.id}>
                       <td className="py-1.5 px-2 text-slate-500 whitespace-nowrap">{fmtDate(l.created_at)}</td>
                       <td className="py-1.5 px-2 font-mono text-blue-300">{l.action}</td>
@@ -364,9 +269,10 @@ export default function ApiPage() {
               </table>
             </div>
           </Card>
+          </>
         )}
 
-        {tab === 'examples' && <Examples baseURL={baseURL} />}
+        {tab === 'docs' && <Examples baseURL={baseURL} running={running} />}
       </div>
 
       <CreateKeyModal open={showCreate} onClose={() => setShowCreate(false)} scopes={scopes} groups={groups as any[]}
@@ -396,11 +302,12 @@ function CreateKeyModal({ open, onClose, onCreated, scopes, groups }: any) {
   const [custom, setCustom] = useState<string[]>([])
   const [restrict, setRestrict] = useState<string[]>([])
   const [expires, setExpires] = useState(0)
+  const [approval, setApproval] = useState(false)
 
-  useEffect(() => { if (open) { setName(''); setPreset('read'); setCustom([]); setRestrict([]); setExpires(0) } }, [open])
+  useEffect(() => { if (open) { setName(''); setPreset('read'); setCustom([]); setRestrict([]); setExpires(0); setApproval(false) } }, [open])
 
   const mutation = useMutation({
-    mutationFn: () => backend.CreateAPIKey({ name, scopes: preset === 'custom' ? custom : [preset], allowed_group_ids: restrict, expires_in_days: expires } as any),
+    mutationFn: () => backend.CreateAPIKey({ name, scopes: preset === 'custom' ? custom : [preset], allowed_group_ids: restrict, expires_in_days: expires, require_approval: approval } as any),
     onSuccess: onCreated,
     onError: (e: any) => toast(String(e?.message || e), 'error'),
   })
@@ -450,6 +357,13 @@ function CreateKeyModal({ open, onClose, onCreated, scopes, groups }: any) {
           )}
           {restrict.length > 0 && <p className="text-[11px] text-slate-500 mt-2">Une clé restreinte n'accède qu'aux opérations portant sur les équipements de ces groupes.</p>}
         </div>
+        <label className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-3 text-sm text-slate-300">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-amber-400" checked={approval} onChange={e => setApproval(e.target.checked)} />
+          <span>
+            <span className="block font-medium text-slate-200">Approbation requise pour les opérations destructrices</span>
+            <span className="text-xs text-slate-500">Recommandé pour un agent IA : il peut préparer une modification, mais elle ne s'exécute qu'après votre approbation dans l'onglet Approbations.</span>
+          </span>
+        </label>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
           <Button variant="primary" loading={mutation.isPending} disabled={!name.trim() || (preset === 'custom' && custom.length === 0)} onClick={() => mutation.mutate()}>
@@ -461,19 +375,32 @@ function CreateKeyModal({ open, onClose, onCreated, scopes, groups }: any) {
   )
 }
 
-function Examples({ baseURL }: { baseURL: string }) {
+function Examples({ baseURL, running }: { baseURL: string; running: boolean }) {
+  const { toast } = useToast()
   const ex = useMemo(() => ({
-    curl: `# Inventaire\ncurl -s -H "Authorization: Bearer $NETTOOLS_API_KEY" ${baseURL}/api/v1/devices\n\n# Sauvegarde d'un groupe (attend jusqu'à 60 s)\ncurl -s -X POST -H "Authorization: Bearer $NETTOOLS_API_KEY" -H "Content-Type: application/json" \\\n  -d '{"group_id":"<GROUP_ID>"}' "${baseURL}/api/v1/backups/run?wait=60"\n\n# Suivi temps réel d'une tâche (SSE)\ncurl -N -H "Authorization: Bearer $NETTOOLS_API_KEY" ${baseURL}/api/v1/jobs/<JOB_ID>/events`,
-    powershell: `$h = @{ Authorization = "Bearer $env:NETTOOLS_API_KEY" }\n$api = "${baseURL}/api/v1"\n\n# Inventaire\n(Invoke-RestMethod "$api/devices" -Headers $h).data | Format-Table ip, hostname, vendor\n\n# Simulation puis déploiement d'un playbook\n$body = @{ group_id = "<GROUP_ID>" } | ConvertTo-Json\nInvoke-RestMethod "$api/playbooks/<PLAYBOOK_ID>/run?dry_run=true" -Method Post -Headers $h -Body $body -ContentType "application/json"\n$job = Invoke-RestMethod "$api/playbooks/<PLAYBOOK_ID>/run?confirm=true" -Method Post -Headers $h -Body $body -ContentType "application/json"\nInvoke-RestMethod "$api/jobs/$($job.data.id)?wait_seconds=60" -Headers $h`,
-    python: `import os, requests\napi = "${baseURL}/api/v1"\ns = requests.Session()\ns.headers["Authorization"] = f"Bearer {os.environ['NETTOOLS_API_KEY']}"\n\ndevices = s.get(f"{api}/devices", params={"vendor": "cisco"}).json()["data"]\njob = s.post(f"{api}/commands/run", json={"device_ids": [d["id"] for d in devices], "commands": ["show version"]}).json()["data"]\nresult = s.get(f"{api}/jobs/{job['id']}", params={"wait_seconds": 60}).json()["data"]\nprint(result["status"], result["result"])`,
-    mcp: `{\n  "mcpServers": {\n    "nettools": {\n      "type": "http",\n      "url": "${baseURL}/mcp",\n      "headers": { "Authorization": "Bearer <VOTRE_CLE_API>" }\n    }\n  }\n}\n\n// Clients MCP « stdio » uniquement :\n// commande : "C:\\\\Program Files\\\\NetTools\\\\NetTools.exe"  arguments : ["--mcp-stdio", "--url", "${baseURL}"]\n// variable d'environnement : NETTOOLS_API_KEY=<VOTRE_CLE_API>`,
+    curl: `# Inventaire (champs choisis, paginé)\ncurl -s -H "Authorization: Bearer $NETTOOLS_API_KEY" "${baseURL}/api/v1/devices?limit=50&q=core"\n\n# Sauvegarde d'un groupe (attend jusqu'à 60 s)\ncurl -s -X POST -H "Authorization: Bearer $NETTOOLS_API_KEY" -H "Content-Type: application/json" \\\n  -d '{"group_id":"<GROUP_ID>"}' "${baseURL}/api/v1/backups/run?wait=60"\n\n# Opération destructrice : 1) aperçu + jeton (HTTP 428)  2) même appel avec le jeton\ncurl -s -X DELETE -H "Authorization: Bearer $NETTOOLS_API_KEY" ${baseURL}/api/v1/devices/<ID>\ncurl -s -X DELETE -H "Authorization: Bearer $NETTOOLS_API_KEY" -H "X-NetTools-Confirm: <confirmation_token>" ${baseURL}/api/v1/devices/<ID>\n\n# Suivi temps réel d'une tâche (SSE)\ncurl -N -H "Authorization: Bearer $NETTOOLS_API_KEY" ${baseURL}/api/v1/jobs/<JOB_ID>/events`,
+    powershell: `$h = @{ Authorization = "Bearer $env:NETTOOLS_API_KEY" }\n$api = "${baseURL}/api/v1"\n\n# Inventaire\n(Invoke-RestMethod "$api/devices" -Headers $h).data | Format-Table ip, hostname, vendor\n\n# Déploiement d'un playbook : aperçu + jeton, puis exécution confirmée\n$body = @{ group_id = "<GROUP_ID>" } | ConvertTo-Json\ntry { Invoke-RestMethod "$api/playbooks/<PLAYBOOK_ID>/run" -Method Post -Headers $h -Body $body -ContentType "application/json" }\ncatch { $err = ($_.ErrorDetails.Message | ConvertFrom-Json).error }\n$err.details.preview   # relire l'aperçu\n$h["X-NetTools-Confirm"] = $err.details.confirmation_token\n$job = Invoke-RestMethod "$api/playbooks/<PLAYBOOK_ID>/run" -Method Post -Headers $h -Body $body -ContentType "application/json"\nInvoke-RestMethod "$api/jobs/$($job.data.id)?wait_seconds=60" -Headers @{ Authorization = "Bearer $env:NETTOOLS_API_KEY" }`,
+    python: `import os, requests\napi = "${baseURL}/api/v1"\ns = requests.Session()\ns.headers["Authorization"] = f"Bearer {os.environ['NETTOOLS_API_KEY']}"\n\ndevices = s.get(f"{api}/devices", params={"vendor": "cisco"}).json()["data"]\njob = s.post(f"{api}/commands/run", json={"device_ids": [d["id"] for d in devices], "commands": ["show version"]}).json()["data"]\nresult = s.get(f"{api}/jobs/{job['id']}", params={"wait_seconds": 60}).json()["data"]\nprint(result["status"], result["result"])\n\n# Opération destructrice : relire l'aperçu, puis confirmer avec le jeton\nr = s.delete(f"{api}/devices/<ID>")\nif r.status_code == 428:\n    details = r.json()["error"]["details"]\n    print(details["preview"])\n    s.delete(f"{api}/devices/<ID>", headers={"X-NetTools-Confirm": details["confirmation_token"]})`,
   }), [baseURL])
   return (
     <div className="space-y-5">
+      <Card title="Documentation interactive" dot="bg-blue-500" actions={
+        <Button size="sm" variant="primary" disabled={!running} onClick={() => backend.OpenAPIDocs().catch((e: any) => toast(String(e), 'error'))}><BookOpen className="w-3.5 h-3.5" /> Ouvrir Swagger UI</Button>
+      }>
+        <p className="text-sm text-slate-400">Swagger UI (hors ligne) décrit chaque opération, ses paramètres, ses permissions et permet de l'essayer avec votre clé. Le contrat OpenAPI 3.1 et le catalogue <code className="text-blue-300">/capabilities</code> (intention, risque, permission de chaque opération) servent aux générateurs de clients et aux agents IA.</p>
+        <div className="grid grid-cols-3 gap-3 mt-4 text-xs">
+          {[
+            ['Observation', 'lecture des données NetTools, sans effet', 'text-emerald-300'],
+            ['Diagnostic', 'contacte les équipements sans les modifier (scan, sauvegarde, commandes show)', 'text-blue-300'],
+            ['Modification', "modifie NetTools ou les équipements ; dry_run=true pour simuler, jeton de confirmation pour exécuter", 'text-amber-300'],
+          ].map(([t, d, c]) => (
+            <div key={t} className="rounded-xl border border-white/[0.05] bg-slate-950/40 p-3"><p className={cn('font-semibold', c)}>{t}</p><p className="text-slate-500 mt-1">{d}</p></div>
+          ))}
+        </div>
+      </Card>
       <CodeBlock title="cURL" code={ex.curl} />
       <CodeBlock title="PowerShell" code={ex.powershell} />
       <CodeBlock title="Python (requests)" code={ex.python} />
-      <CodeBlock title="Configuration MCP (Claude, Codex, Gemini, Cursor…)" code={ex.mcp} />
     </div>
   )
 }

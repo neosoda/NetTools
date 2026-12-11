@@ -3,8 +3,8 @@ package playbook
 import (
 	"bytes"
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -15,6 +15,7 @@ import (
 	"nettools/internal/ssh"
 
 	"github.com/google/uuid"
+	gossh "golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
 
@@ -251,6 +252,9 @@ type netmikoDevicePayload struct {
 	Port       int    `json:"port"`
 	Username   string `json:"username"`
 	Password   string `json:"password"`
+	// HostKey pins the connection to the key verified by NetTools
+	// (authorized_keys format); empty when no verifier is installed.
+	HostKey string `json:"host_key,omitempty"`
 }
 
 type netmikoStepPayload struct {
@@ -340,6 +344,16 @@ func runWithNetmiko(ctx context.Context, start time.Time, pb *PlaybookDef, devic
 		TimeoutSeconds:    int(timeout.Seconds()),
 		GlobalDelayFactor: 1.0,
 		Steps:             stepsPayload,
+	}
+
+	// Netmiko does its own SSH handshake: verify the host key natively first,
+	// then require Netmiko to present exactly that key.
+	if ssh.HostKeyVerifier != nil {
+		key, err := ssh.ProbeHostKey(ctx, device.IP, device.SSHPort, timeout)
+		if err != nil {
+			return result, fmt.Errorf("vérification de la clé d'hôte SSH avant Netmiko : %w", err)
+		}
+		payload.Device.HostKey = strings.TrimSpace(string(gossh.MarshalAuthorizedKey(key)))
 	}
 
 	input, err := json.Marshal(payload)

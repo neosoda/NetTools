@@ -29,8 +29,11 @@ type Device struct {
 	LastSeenAt              *time.Time `json:"last_seen_at"`
 	LastConnectivityCheckAt *time.Time `json:"last_connectivity_check_at"`
 	ConnectivityStatus      string     `json:"connectivity_status"` // unknown|reachable|unreachable
-	CreatedAt               time.Time  `json:"created_at"`
-	UpdatedAt               time.Time  `json:"updated_at"`
+	// HostKeyPolicy overrides the global SSH host key policy for this device:
+	// "" (global policy) or "legacy" (no verification, for historic devices).
+	HostKeyPolicy string    `json:"host_key_policy"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type DeviceGroup struct {
@@ -96,9 +99,12 @@ type ScheduledJob struct {
 	Enabled        bool       `json:"enabled" gorm:"default:true"`
 	LastRunAt      *time.Time `json:"last_run_at"`
 	LastStatus     string     `json:"last_status"`
-	CronID         int        `json:"-" gorm:"-"` // runtime only
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	// ClaimedAt is set atomically when a run starts, so that two engines
+	// sharing the database cannot execute the same occurrence twice.
+	ClaimedAt *time.Time `json:"-"`
+	CronID    int        `json:"-" gorm:"-"` // runtime only
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type AuditLog struct {
@@ -186,4 +192,68 @@ type APIKey struct {
 	RevokedAt     *time.Time `json:"revoked_at"`
 	LastUsedAt    *time.Time `json:"last_used_at"`
 	LastUsedIP    string     `json:"last_used_ip"`
+	// RequireApproval makes every destructive operation of the key wait for
+	// an administrator's explicit approval (human in the loop).
+	RequireApproval bool `json:"require_approval"`
+}
+
+// APIJob is the persistent history of an asynchronous API job.
+type APIJob struct {
+	ID         string `gorm:"primaryKey"`
+	Operation  string `gorm:"index;not null"`
+	Status     string `gorm:"index;not null"` // queued|running|succeeded|failed|cancelled|interrupted
+	Percent    int
+	Message    string
+	KeyID      string `gorm:"index"`
+	KeyName    string
+	Source     string
+	Input      string // JSON summary of the request (no secrets)
+	Result     string // JSON, capped
+	Truncated  bool
+	Error      string    // JSON
+	CreatedAt  time.Time `gorm:"index"`
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+}
+
+// APIIdempotency remembers the outcome of a request sent with Idempotency-Key.
+type APIIdempotency struct {
+	ID          string `gorm:"primaryKey"` // sha256(key id | operation | client key)
+	Fingerprint string `gorm:"not null"`
+	State       string `gorm:"not null"` // pending|done|interrupted
+	Status      int
+	Body        []byte
+	JobID       string
+	CreatedAt   time.Time `gorm:"index"`
+}
+
+// APIConfirmation binds the confirmation of a destructive operation to its
+// exact content and targets. Tokens are single-use.
+type APIConfirmation struct {
+	ID          string `gorm:"primaryKey"` // ntc_... token
+	KeyID       string `gorm:"index;not null"`
+	KeyName     string
+	Operation   string `gorm:"not null"`
+	Fingerprint string `gorm:"not null"`
+	Summary     string // JSON preview shown to the approver
+	Status      string `gorm:"index;not null"` // pending|ready|used|rejected|expired
+	DecidedBy   string
+	DecidedAt   *time.Time
+	CreatedAt   time.Time
+	ExpiresAt   time.Time `gorm:"index"`
+}
+
+// SSHHostKey records the host key accepted for an SSH endpoint (TOFU).
+type SSHHostKey struct {
+	Endpoint    string `gorm:"primaryKey"` // host:port
+	KeyType     string
+	Fingerprint string // SHA256:...
+	Status      string // trusted|mismatch
+	// PendingType/PendingFingerprint hold a differing key presented later,
+	// until an administrator trusts it.
+	PendingType        string
+	PendingFingerprint string
+	FirstSeenAt        time.Time
+	LastSeenAt         time.Time
+	UpdatedAt          time.Time
 }

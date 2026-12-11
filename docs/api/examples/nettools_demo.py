@@ -129,13 +129,17 @@ def main():
     print("    " + json.dumps(plan, ensure_ascii=False)[:300])
 
     print("9. Modification autorisée")
-    if args.apply:
-        job = call("POST", f"/api/v1/playbooks/{pb['id']}/run?confirm=true&wait=120", target,
-                   headers={"Idempotency-Key": f"demo-ntp-{grp['id']}"})[1]["data"]
-        print(f"    job {job['id']} : {job['status']}")
-    else:
-        status, doc = call("POST", f"/api/v1/playbooks/{pb['id']}/run", target, expect=(428,))
-        print(f"    sans confirmation -> {status} {doc['error']['code']} (relancer avec --apply)")
+    # Sans confirmation : 428 + jeton à usage unique lié à cette opération et ces cibles.
+    status, doc = call("POST", f"/api/v1/playbooks/{pb['id']}/run?wait=120", target, expect=(428,))
+    token = (doc["error"].get("details") or {}).get("confirmation_token")
+    print(f"    sans confirmation -> {status} {doc['error']['code']}")
+    if args.apply and token:
+        job = call("POST", f"/api/v1/playbooks/{pb['id']}/run?wait=120", target,
+                   headers={"X-NetTools-Confirm": token,
+                            "Idempotency-Key": f"demo-ntp-{grp['id']}"})[1]["data"]
+        print(f"    confirmé par jeton -> job {job['id']} : {job['status']}")
+    elif not args.apply:
+        print("    (relancer avec --apply pour confirmer avec le jeton)")
 
     print("10. Historique et audit")
     for j in call("GET", "/api/v1/jobs?limit=5")[1]["data"]:

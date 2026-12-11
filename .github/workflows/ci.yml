@@ -47,6 +47,11 @@ jobs:
         run: go vet -mod=readonly ./...
       - name: Compile Windows desktop application
         run: go build -mod=readonly -tags "desktop,production" -o build/bin/NetTools.exe .
+      - name: Windows service end-to-end test (simulated switches)
+        shell: pwsh
+        run: |
+          go build -mod=readonly -o build/bin/simswitch.exe ./tools/simswitch
+          ./tools/ci/windows-service-e2e.ps1 -Exe (Resolve-Path build/bin/NetTools.exe).Path -SimSwitch (Resolve-Path build/bin/simswitch.exe).Path
       - name: Verify dependency checksums
         run: go mod verify
       - name: Check tracked files were preserved

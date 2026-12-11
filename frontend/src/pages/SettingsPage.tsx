@@ -129,6 +129,17 @@ export default function SettingsPage() {
             </div>
             <div className="relative z-10 space-y-5">
               <Input label="Répertoire de backups" value={settings.backup_dir} onChange={e => setSettings((s: any) => ({ ...s, backup_dir: e.target.value }))} />
+              <label className="block text-sm">
+                <span className="block text-xs font-medium text-slate-400 mb-1.5">Périmètre réseau autorisé (API, MCP, tâches planifiées)</span>
+                <textarea
+                  rows={3}
+                  value={(settings.allowed_networks || []).join('\n')}
+                  placeholder={'10.0.0.0/8\n192.168.10.0/24'}
+                  onChange={e => setSettings((s: any) => ({ ...s, allowed_networks: e.target.value.split(/[\n,]/) }))}
+                  className="w-full rounded-lg border border-white/[0.08] bg-slate-950/60 px-3 py-2 font-mono text-xs text-slate-200 placeholder:text-slate-600 focus:border-blue-500/50 focus:outline-none"
+                />
+                <span className="mt-1 block text-xs text-slate-500">Un réseau CIDR ou une adresse par ligne. Vide : aucune restriction. Les actions lancées depuis cette interface ne sont pas limitées.</span>
+              </label>
               <label className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-3 text-sm text-slate-300">
                 <input
                   type="checkbox"

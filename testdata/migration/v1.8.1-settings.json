@@ -1,0 +1,8 @@
+{
+  "theme": "dark",
+  "language": "fr",
+  "backup_dir": "",
+  "max_workers": 20,
+  "log_retention_days": 30,
+  "ephemeral_inventory": false
+}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"nettools/internal/api"
 	"nettools/internal/db"
+	"nettools/internal/enginelock"
 
 	"gorm.io/gorm"
 )
@@ -24,7 +26,23 @@ import (
 const cliUsage = `NetTools — modes sans interface graphique
 
   NetTools.exe --headless [--data-dir DIR] [--listen 127.0.0.1] [--port 8742]
-      Démarre le moteur NetTools et l'API REST/MCP sans fenêtre (service).
+      Démarre le moteur NetTools et l'API REST/MCP sans fenêtre (console,
+      systemd...). Un seul moteur par répertoire de données : code de sortie 3
+      si un autre moteur (service, interface) l'utilise déjà.
+
+  NetTools.exe --service install [--data-dir DIR] [--listen 127.0.0.1] [--port 8742]
+               [--account COMPTE] [--no-key] [--import-from DIR]
+      (Windows, administrateur) Installe le service « NetTools » : démarrage
+      automatique, redémarrage contrôlé sur incident, données dans
+      %ProgramData%\NetTools par défaut. Affiche une clé d'administration une
+      seule fois. Compte par défaut : NT AUTHORITY\LocalService (mot de passe
+      d'un autre compte : variable NETTOOLS_SERVICE_PASSWORD).
+      --import-from %APPDATA%\NetTools reprend les données de l'interface
+      (inventaire, identifiants, sauvegardes...) : à lancer depuis la session
+      qui a créé les identifiants, interface fermée.
+
+  NetTools.exe --service uninstall|start|stop|status
+      Gère le service Windows (les données sont conservées).
 
   NetTools.exe --create-api-key NOM [--scopes admin|operator|read|scope1,scope2]
                [--groups id1,id2] [--expires-days N] [--data-dir DIR]
@@ -52,6 +70,10 @@ func runCLI(args []string) bool {
 	expires := fs.Int("expires-days", 0, "")
 	url := fs.String("url", "http://127.0.0.1:8742", "")
 	help := fs.Bool("help", false, "")
+	service := fs.String("service", "", "")
+	account := fs.String("account", "", "")
+	noKey := fs.Bool("no-key", false, "")
+	importFrom := fs.String("import-from", "", "")
 	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		// Unknown arguments (e.g. passed by Windows shell integration) start the GUI.
@@ -59,6 +81,12 @@ func runCLI(args []string) bool {
 	}
 	if *mcpStdio {
 		os.Exit(runMCPStdio(*url, os.Getenv("NETTOOLS_API_KEY"), os.Stdin, os.Stdout))
+	}
+	if *service != "" {
+		if *service != "run" {
+			attachConsole()
+		}
+		os.Exit(runServiceCommand(ServiceOptions{Action: *service, DataDir: *dataDir, Listen: *listen, Port: *port, Account: *account, NoKey: *noKey, ImportFrom: *importFrom}))
 	}
 	if !*headless && *createKey == "" && !*help {
 		return false
@@ -107,12 +135,34 @@ func cliCreateKey(dataDir, name, scopes, groups string, expires int) int {
 }
 
 func runHeadless(dataDir, listen string, port int) int {
-	app := NewApp()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := app.initCore(ctx, dataDir); err != nil {
-		fmt.Fprintln(os.Stderr, "initialisation:", err)
+	app, err := startHeadlessEngine(dataDir, modeHeadless, listen, port)
+	if err != nil {
+		var busy *enginelock.BusyError
+		if errors.As(err, &busy) {
+			fmt.Fprintf(os.Stderr, "Un moteur NetTools utilise déjà ces données (%s, PID %d, API %s).\n", busy.Holder.Mode, busy.Holder.PID, busy.Holder.APIURL)
+			return 3
+		}
+		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	st := app.apiRt.srv.Status()
+	fmt.Printf("NetTools %s — API à l'écoute sur %s\nDocumentation : %s\nMCP : %s\nCtrl+C pour arrêter.\n", appVersion(), st.BaseURL, st.DocsURL, st.MCPURL)
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	<-sig
+	fmt.Println("Arrêt de NetTools…")
+	app.stopEngine(20 * time.Second)
+	return 0
+}
+
+// startHeadlessEngine starts the engine and its API without interface
+// (console or Windows service).
+func startHeadlessEngine(dataDir, mode, listen string, port int) (*App, error) {
+	app := NewApp()
+	app.mode = mode
+	if err := app.initCore(context.Background(), dataDir); err != nil {
+		return nil, fmt.Errorf("initialisation: %w", err)
 	}
 	cfg := app.apiRt.cfg
 	cfg.Enabled = true
@@ -124,20 +174,11 @@ func runHeadless(dataDir, listen string, port int) int {
 	}
 	app.apiRt.cfg = cfg
 	if err := app.apiRt.srv.Start(cfg); err != nil {
-		fmt.Fprintln(os.Stderr, "serveur API:", err)
-		app.shutdown(ctx)
-		return 1
+		app.stopEngine(10 * time.Second)
+		return nil, fmt.Errorf("serveur API: %w", err)
 	}
-	st := app.apiRt.srv.Status()
-	fmt.Printf("NetTools %s — API à l'écoute sur %s\nDocumentation : %s\nMCP : %s\nCtrl+C pour arrêter.\n", appVersion(), st.BaseURL, st.DocsURL, st.MCPURL)
-
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	<-sig
-	fmt.Println("Arrêt de NetTools…")
-	app.StopAllTasks()
-	app.shutdown(ctx)
-	return 0
+	app.publishAPIURL()
+	return app, nil
 }
 
 // runMCPStdio relays newline-delimited JSON-RPC messages from stdin to the

@@ -26,7 +26,11 @@ export function CompareBackups(arg1:string,arg2:string):Promise<diff.DiffResult>
 
 export function CompareDiff(arg1:main.DiffRequest):Promise<diff.DiffResult>;
 
+export function ConnectEngine(arg1:string,arg2:string):Promise<main.EngineConnection>;
+
 export function CreateAPIKey(arg1:api.CreateKeyRequest):Promise<api.CreatedKey>;
+
+export function DecideAPIApproval(arg1:string,arg2:boolean):Promise<api.Confirmation>;
 
 export function DeleteAuditRule(arg1:string):Promise<void>;
 
@@ -40,6 +44,8 @@ export function DeletePlaybook(arg1:string):Promise<void>;
 
 export function DeleteScheduledJob(arg1:string):Promise<void>;
 
+export function EngineCall(arg1:string,arg2:Array<any>):Promise<any>;
+
 export function ExportBackupsZip(arg1:Array<string>):Promise<string>;
 
 export function ExportDiffHTML(arg1:main.DiffRequest,arg2:string,arg3:string):Promise<string>;
@@ -47,6 +53,12 @@ export function ExportDiffHTML(arg1:main.DiffRequest,arg2:string,arg3:string):Pr
 export function ExportInventory(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function ExportScan(arg1:string,arg2:Array<string>):Promise<string>;
+
+export function ForgetEngineConnection():Promise<void>;
+
+export function ForgetSSHHostKey(arg1:string):Promise<void>;
+
+export function GetAPIApprovals(arg1:string):Promise<Array<api.Confirmation>>;
 
 export function GetAPIJobs():Promise<Array<api.JobView>>;
 
@@ -76,6 +88,10 @@ export function GetDevices():Promise<Array<models.Device>>;
 
 export function GetDevicesByIPs(arg1:Array<string>):Promise<Array<models.Device>>;
 
+export function GetEngineConnection():Promise<main.EngineConnection>;
+
+export function GetEngineStatus():Promise<api.EngineStatus>;
+
 export function GetLastScanDevices():Promise<Array<models.Device>>;
 
 export function GetLogFileContent(arg1:string):Promise<string>;
@@ -83,6 +99,8 @@ export function GetLogFileContent(arg1:string):Promise<string>;
 export function GetLogFiles():Promise<Array<string>>;
 
 export function GetPlaybooks():Promise<Array<models.Playbook>>;
+
+export function GetSSHHostKeys():Promise<Array<main.SSHHostKeyView>>;
 
 export function GetScheduledJobs():Promise<Array<models.ScheduledJob>>;
 
@@ -101,6 +119,8 @@ export function RunAudit(arg1:Array<string>):Promise<Array<audit.AuditReport>>;
 export function RunAuditFiltered(arg1:Array<string>,arg2:Array<string>):Promise<Array<audit.AuditReport>>;
 
 export function RunBackup(arg1:main.BackupRequest):Promise<Array<models.Backup>>;
+
+export function RunEngineSelfTest():Promise<Array<main.SelfTestCheck>>;
 
 export function RunPlaybook(arg1:main.PlaybookRunRequest):Promise<Array<playbook.ExecutionResult>>;
 
@@ -137,3 +157,7 @@ export function TestSNMPHost(arg1:string,arg2:string,arg3:string,arg4:number):Pr
 export function TestSNMPHostWithCredential(arg1:string,arg2:string,arg3:number):Promise<main.SNMPTestResult>;
 
 export function ToggleScheduledJob(arg1:string,arg2:boolean):Promise<void>;
+
+export function TrustSSHHostKey(arg1:string,arg2:string):Promise<main.SSHHostKeyView>;
+
+export function UseLocalEngine():Promise<main.EngineConnection>;

@@ -11,6 +11,7 @@ import { EventsOn, WindowSetTitle } from '../wailsjs/runtime/runtime'
 import { CredentialProvider, useGlobalCredential } from './context/CredentialContext'
 import { ToastProvider } from './components/Toast'
 import backend from './lib/backend'
+import { getEngineConnection } from './lib/engine'
 
 import ScanPage from './pages/ScanPage'
 import BackupPage from './pages/BackupPage'
@@ -74,6 +75,23 @@ function SidebarCredentialSelector() {
           <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/></svg>
         </div>
       </div>
+    </div>
+  )
+}
+
+// EngineBadge shows which engine the interface drives.
+function EngineBadge() {
+  const { data: conn } = useQuery({ queryKey: ['engine-connection'], queryFn: getEngineConnection, refetchInterval: 15000 })
+  if (!conn) return null
+  const remote = conn.mode === 'remote'
+  const ok = !remote || conn.state === 'connected'
+  return (
+    <div className="text-center space-y-0.5" title={remote ? conn.url : 'Moteur intégré à cette fenêtre'}>
+      <p className="flex items-center justify-center gap-1.5 text-[10px] uppercase font-bold tracking-widest text-slate-500">
+        <span className={cn('w-1.5 h-1.5 rounded-full', ok ? 'bg-emerald-500' : 'bg-amber-500')} />
+        {remote ? `Moteur ${conn.engine_mode === 'service' ? 'service' : 'distant'}` : 'Moteur local'}
+      </p>
+      <p className="text-[10px] text-slate-600">Version {conn.engine_version || '—'}</p>
     </div>
   )
 }
@@ -166,7 +184,7 @@ function AppContent() {
               </button>
             )}
             {stopStatus && <p className="text-xs text-center text-emerald-400 font-medium animate-in fade-in slide-in-from-bottom-2">{stopStatus}</p>}
-            <p className="text-[10px] uppercase font-bold tracking-widest text-slate-600 text-center">Version 1.7.1</p>
+            <EngineBadge />
 
           </div>
         </div>

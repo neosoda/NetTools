@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"regexp"
 	"strings"
 	"sync"
@@ -13,6 +14,18 @@ import (
 
 	"golang.org/x/crypto/ssh"
 )
+
+// HostKeyVerifier validates the host key presented by an SSH endpoint
+// ("host:port"). The application installs a persistent trust-on-first-use
+// verifier; when nil (standalone tools, tests), any key is accepted.
+var HostKeyVerifier func(endpoint string, key ssh.PublicKey) error
+
+func hostKeyCallback(hostname string, _ net.Addr, key ssh.PublicKey) error {
+	if v := HostKeyVerifier; v != nil {
+		return v(hostname, key)
+	}
+	return nil
+}
 
 // ErrCommandCompletionUncertain indicates that a shell stopped producing data
 // before a terminal prompt confirmed command completion.
@@ -250,6 +263,26 @@ type ConnectParams struct {
 	Diagnostic func(Diagnostic) // Optional metadata-only observer; enabled for backups.
 }
 
+// deviceAlgorithms keeps the legacy ciphers and key exchanges that older
+// network devices still require.
+func deviceAlgorithms() ssh.Config {
+	return ssh.Config{
+		// Support older network devices with legacy ciphers/KEX
+		KeyExchanges: []string{
+			"curve25519-sha256", "curve25519-sha256@libssh.org",
+			"ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
+			"diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1",
+			"diffie-hellman-group1-sha1",
+		},
+		Ciphers: []string{
+			"aes128-gcm@openssh.com", "aes256-gcm@openssh.com",
+			"chacha20-poly1305@openssh.com",
+			"aes128-ctr", "aes192-ctr", "aes256-ctr",
+			"aes128-cbc", "aes256-cbc", "3des-cbc",
+		},
+	}
+}
+
 func Connect(ctx context.Context, p ConnectParams) (*Session, error) {
 	start := time.Now()
 	if p.Timeout == 0 {
@@ -283,23 +316,9 @@ func Connect(ctx context.Context, p ConnectParams) (*Session, error) {
 	config := &ssh.ClientConfig{
 		User:            p.Username,
 		Auth:            authMethods,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // For network devices, TOFU is standard
+		HostKeyCallback: hostKeyCallback,
 		Timeout:         p.Timeout,
-		Config: ssh.Config{
-			// Support older network devices with legacy ciphers/KEX
-			KeyExchanges: []string{
-				"curve25519-sha256", "curve25519-sha256@libssh.org",
-				"ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
-				"diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1",
-				"diffie-hellman-group1-sha1",
-			},
-			Ciphers: []string{
-				"aes128-gcm@openssh.com", "aes256-gcm@openssh.com",
-				"chacha20-poly1305@openssh.com",
-				"aes128-ctr", "aes192-ctr", "aes256-ctr",
-				"aes128-cbc", "aes256-cbc", "3des-cbc",
-			},
-		},
+		Config:          deviceAlgorithms(),
 	}
 
 	addr := fmt.Sprintf("%s:%d", p.Host, p.Port)

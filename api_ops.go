@@ -204,6 +204,8 @@ type DeviceInput struct {
 	SSHPort      int    `json:"ssh_port" min:"1" maxval:"65535"`
 	CredentialID string `json:"credential_id"`
 	GroupID      string `json:"group_id"`
+	// HostKeyPolicy "legacy" skips SSH host-key verification for this device.
+	HostKeyPolicy string `json:"host_key_policy" enum:",legacy" doc:"Empty (verify the SSH host key) or legacy (old device: no verification). Requires credentials:write."`
 }
 
 // DevicePatch updates selected device fields.
@@ -225,6 +227,8 @@ type DevicePatch struct {
 	SSHPort      *int    `json:"ssh_port"`
 	CredentialID *string `json:"credential_id"`
 	GroupID      *string `json:"group_id" doc:"Group ID, or empty string to unassign."`
+	// HostKeyPolicy: see DeviceInput.
+	HostKeyPolicy *string `json:"host_key_policy" enum:",legacy" doc:"Empty (verify the SSH host key) or legacy (no verification). Requires credentials:write."`
 }
 
 // DeviceChange previews an update.
@@ -289,6 +293,44 @@ func checkCredential(id string) error {
 	return nil
 }
 
+// credentialGuard prevents a key without credentials:write from redirecting
+// stored credentials: pointing a device that uses a credential to another
+// address or port, attaching a credential, or disabling host-key verification
+// would let it collect the secrets on a host it controls.
+func credentialGuard(ctx context.Context, before *models.Device, after models.Device) error {
+	p := api.PrincipalFrom(ctx)
+	if p == nil || p.HasScope("credentials:write") {
+		return nil
+	}
+	var reason string
+	switch {
+	case before == nil && after.CredentialID != "":
+		reason = "associer un identifiant"
+	case after.HostKeyPolicy != "" && (before == nil || before.HostKeyPolicy != after.HostKeyPolicy):
+		reason = "désactiver la vérification de la clé d'hôte SSH"
+	case before != nil && after.CredentialID != "" && after.CredentialID != before.CredentialID:
+		reason = "changer l'identifiant"
+	case before != nil && after.CredentialID != "" && (after.IP != before.IP || after.SSHPort != before.SSHPort || after.SNMPPort != before.SNMPPort):
+		reason = "changer l'adresse ou le port d'un équipement qui utilise un identifiant"
+	default:
+		return nil
+	}
+	return api.Errorf(403, "forbidden", "le scope credentials:write est requis pour %s", reason)
+}
+
+func importGuard(ctx context.Context, devices []models.Device) error {
+	p := api.PrincipalFrom(ctx)
+	if p == nil || p.HasScope("credentials:write") {
+		return nil
+	}
+	for _, d := range devices {
+		if d.CredentialID != "" || d.HostKeyPolicy != "" {
+			return api.Errorf(403, "forbidden", "le scope credentials:write est requis pour importer des équipements avec un identifiant ou une politique de clé d'hôte (%s)", d.IP)
+		}
+	}
+	return nil
+}
+
 func (a *App) buildDevice(in *DeviceInput) (models.Device, error) {
 	if !validIP(in.IP) {
 		return models.Device{}, api.BadRequest("invalid ip %q", in.IP)
@@ -305,7 +347,7 @@ func (a *App) buildDevice(in *DeviceInput) (models.Device, error) {
 		OSVersion: in.OSVersion, Location: in.Location, Contact: in.Contact, SerialNumber: in.SerialNumber,
 		MACAddress: in.MACAddress, Tags: in.Tags, Description: in.Description, SNMPVersion: in.SNMPVersion,
 		SNMPPort: in.SNMPPort, SSHPort: in.SSHPort, CredentialID: in.CredentialID, GroupID: gid, GroupName: gname,
-		ConnectivityStatus: "unknown",
+		ConnectivityStatus: "unknown", HostKeyPolicy: in.HostKeyPolicy,
 	}
 	if d.Vendor == "" {
 		d.Vendor = "unknown"
@@ -363,6 +405,12 @@ func (a *App) patchDevice(in *DevicePatch) (DeviceChange, error) {
 			return DeviceChange{}, err
 		}
 		d.GroupID, d.GroupName = gid, gname
+	}
+	if in.HostKeyPolicy != nil {
+		if *in.HostKeyPolicy != "" && *in.HostKeyPolicy != "legacy" {
+			return DeviceChange{}, api.BadRequest("host_key_policy must be empty or legacy")
+		}
+		d.HostKeyPolicy = *in.HostKeyPolicy
 	}
 	return DeviceChange{Before: before, After: d}, nil
 }
@@ -522,18 +570,7 @@ type BackupZipInput struct {
 	BackupIDs []string `json:"backup_ids" required:"true" max:"1000"`
 }
 
-var secretLineRe = regexp.MustCompile(`(?i)\b(password|passwd|secret|community|private-key|authentication-key|privacy-password|psk|key-string|pre-shared-key|auth-key|priv-key|enable secret)\b`)
-
-func redactConfig(content string) string {
-	lines := strings.Split(content, "\n")
-	for i, l := range lines {
-		if secretLineRe.MatchString(l) {
-			idx := secretLineRe.FindStringIndex(l)
-			lines[i] = l[:idx[1]] + " <masqué par NetTools>"
-		}
-	}
-	return strings.Join(lines, "\n")
-}
+func redactConfig(content string) string { return api.RedactText(content) }
 
 func (a *App) backupDevice(ctx context.Context, backupID string) (models.Backup, error) {
 	var b models.Backup
@@ -591,12 +628,16 @@ type TerminalResult struct {
 
 var readOnlyCommandRe = regexp.MustCompile(`(?i)^\s*(show|display|get|ping|traceroute|tracert|dir|more|terminal length|terminal width|screen-length|no page|terminal pager)\b`)
 
+// pipeWriteRe detects output modifiers that write files (Cisco "| redirect",
+// "| tee", "| append", Huawei/HPE "| save"...): such commands are not read-only.
+var pipeWriteRe = regexp.MustCompile(`(?i)\|\s*(redirect|tee|append|save|copy|out)\b`)
+
 func commandsReadOnly(cmds []string) bool {
 	if len(cmds) == 0 {
 		return false
 	}
 	for _, c := range cmds {
-		if !readOnlyCommandRe.MatchString(c) || strings.ContainsAny(c, ";\r\n") {
+		if !readOnlyCommandRe.MatchString(c) || strings.ContainsAny(c, ";\r\n>") || pipeWriteRe.MatchString(c) {
 			return false
 		}
 	}
@@ -799,10 +840,12 @@ type LogFileInput struct {
 type SettingsInput struct {
 	Theme              *string `json:"theme" enum:"dark,light"`
 	Language           *string `json:"language"`
-	BackupDir          *string `json:"backup_dir"`
+	BackupDir          *string `json:"backup_dir" doc:"Absolute local path; network shares and system locations are refused. Requires api:admin."`
 	MaxWorkers         *int    `json:"max_workers" min:"1" maxval:"512"`
 	LogRetentionDays   *int    `json:"log_retention_days" maxval:"3650"`
 	EphemeralInventory *bool   `json:"ephemeral_inventory"`
+	// Changing these two settings requires the api:admin scope.
+	AllowedNetworks *[]string `json:"allowed_networks" max:"256" doc:"Authorized network scope for API, MCP and scheduled operations (CIDR or IP); empty list = no restriction. Requires api:admin."`
 }
 
 // SettingsChange previews a settings update.
@@ -822,10 +865,13 @@ type TaskStopResult struct {
 	CancelledJobs int    `json:"cancelled_jobs"`
 }
 
-func (a *App) applySettings(in *SettingsInput) (SettingsChange, error) {
+func (a *App) applySettings(ctx context.Context, in *SettingsInput) (SettingsChange, error) {
 	cur, err := a.GetSettings()
 	if err != nil {
 		return SettingsChange{}, err
+	}
+	if (in.BackupDir != nil || in.AllowedNetworks != nil) && !api.PrincipalFrom(ctx).HasScope("api:admin") {
+		return SettingsChange{}, api.Forbidden("changing backup_dir or allowed_networks requires the api:admin scope")
 	}
 	next := *cur
 	if in.Theme != nil {
@@ -835,10 +881,20 @@ func (a *App) applySettings(in *SettingsInput) (SettingsChange, error) {
 		next.Language = *in.Language
 	}
 	if in.BackupDir != nil {
-		if *in.BackupDir != "" && !filepath.IsAbs(*in.BackupDir) {
-			return SettingsChange{}, api.BadRequest("backup_dir must be an absolute path")
+		if err := validateStorageDir(*in.BackupDir, false); err != nil {
+			return SettingsChange{}, api.BadRequest("%v", err)
 		}
 		next.BackupDir = *in.BackupDir
+	}
+	if in.AllowedNetworks != nil {
+		_, nets, err := parseNetworks(*in.AllowedNetworks)
+		if err != nil {
+			return SettingsChange{}, api.BadRequest("%v", err)
+		}
+		if nets == nil {
+			nets = []string{}
+		}
+		next.AllowedNetworks = nets
 	}
 	if in.MaxWorkers != nil {
 		next.MaxWorkers = *in.MaxWorkers
@@ -868,6 +924,8 @@ func (a *App) registerAPIOperations(r *api.Registry) {
 	a.registerInventoryOps(r)
 	a.registerExecutionOps(r)
 	a.registerAdminOps(r)
+	a.registerDesktopOps(r)
+	a.registerHostKeyOps(r)
 }
 
 func (a *App) registerInventoryOps(r *api.Registry) {
@@ -917,11 +975,17 @@ func (a *App) registerInventoryOps(r *api.Registry) {
 				if err != nil {
 					return nil, err
 				}
+				if err := credentialGuard(ctx, nil, d); err != nil {
+					return nil, err
+				}
 				return a.SaveDevice(d)
 			}),
 			func(ctx context.Context, in *DeviceInput) (any, error) {
 				d, err := a.buildDevice(in)
 				if err != nil {
+					return nil, err
+				}
+				if err := credentialGuard(ctx, nil, d); err != nil {
 					return nil, err
 				}
 				var existing models.Device
@@ -937,9 +1001,18 @@ func (a *App) registerInventoryOps(r *api.Registry) {
 				if err != nil {
 					return nil, err
 				}
+				if err := credentialGuard(ctx, &ch.Before, ch.After); err != nil {
+					return nil, err
+				}
 				return a.SaveDevice(ch.After)
 			}),
-			func(ctx context.Context, in *DevicePatch) (any, error) { return a.patchDevice(in) }),
+			func(ctx context.Context, in *DevicePatch) (any, error) {
+				ch, err := a.patchDevice(in)
+				if err != nil {
+					return nil, err
+				}
+				return ch, credentialGuard(ctx, &ch.Before, ch.After)
+			}),
 		api.WithDryRun(api.Define(api.Operation{ID: "inventory.devices.delete", Method: "DELETE", Path: "/devices/{id}", Tag: "inventory", Scope: "inventory:write", Risk: api.RiskDestructive, Idempotent: true,
 			Summary: "Supprimer un équipement", Description: "Retire l'équipement de l'inventaire (ses sauvegardes restent sur disque)."},
 			func(ctx context.Context, in *IDInput) (DeletedResult, error) {
@@ -960,7 +1033,7 @@ func (a *App) registerInventoryOps(r *api.Registry) {
 		api.Define(api.Operation{ID: "inventory.devices.test_connection", Method: "POST", Path: "/devices/{id}/test-connection", Tag: "inventory", Scope: "commands:run", Risk: api.RiskExecute, GroupAware: true, Idempotent: true, Timeout: 30 * time.Second,
 			Summary: "Tester la connexion SSH", Description: "Ouvre puis ferme une session SSH avec l'identifiant de l'équipement et met à jour son état de connectivité."},
 			func(ctx context.Context, in *IDInput) (ConnectionTest, error) {
-				if err := deviceAllowed(ctx, in.ID); err != nil {
+				if err := networkDeviceAllowed(ctx, in.ID); err != nil {
 					return ConnectionTest{}, err
 				}
 				res := a.testDeviceConnection(ctx, in.ID)
@@ -1010,6 +1083,9 @@ func (a *App) registerInventoryOps(r *api.Registry) {
 		api.WithDryRun(api.Define(api.Operation{ID: "inventory.import", Method: "POST", Path: "/inventory/import", Tag: "inventory", Scope: "inventory:write", Risk: api.RiskWrite,
 			Summary: "Importer des équipements", Description: "Fusionne une liste d'équipements (format d'export JSON) dans l'inventaire, avec la logique de fusion de l'application."},
 			func(ctx context.Context, in *ImportInput) (ImportResult, error) {
+				if err := importGuard(ctx, in.Devices); err != nil {
+					return ImportResult{}, err
+				}
 				n, err := mergeImportedDevices(db.DB, in.Devices)
 				if err == nil {
 					details, _ := json.Marshal(map[string]any{"source": "api", "devices": n})
@@ -1017,7 +1093,9 @@ func (a *App) registerInventoryOps(r *api.Registry) {
 				}
 				return ImportResult{Imported: n}, err
 			}),
-			func(ctx context.Context, in *ImportInput) (any, error) { return importPreview(in.Devices), nil }),
+			func(ctx context.Context, in *ImportInput) (any, error) {
+				return importPreview(in.Devices), importGuard(ctx, in.Devices)
+			}),
 		api.Define(api.Operation{ID: "groups.list", Method: "GET", Path: "/groups", Tag: "groups", Scope: "inventory:read", Risk: api.RiskRead, GroupAware: true, Paginated: true, Idempotent: true,
 			Summary: "Lister les groupes d'équipements", Description: "Groupes avec leur nombre d'équipements."},
 			func(ctx context.Context, _ *api.NoInput) ([]GroupSummary, error) {
@@ -1158,6 +1236,9 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if in.CIDR == "" && len(in.IPList) == 0 {
 					return nil, api.BadRequest("cidr or ip_list is required")
 				}
+				if err := scanInScope(in); err != nil {
+					return nil, err
+				}
 				devices, err := a.scanNetwork(ctx, ScanRequest{CIDR: in.CIDR, IPList: in.IPList, Community: in.Community, CredentialID: in.CredentialID, Workers: in.Workers, TimeoutSec: in.TimeoutSec})
 				if devices == nil {
 					devices = []models.Device{}
@@ -1165,6 +1246,9 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				return devices, err
 			}),
 			func(ctx context.Context, in *ScanInput) (any, error) {
+				if err := scanInScope(in); err != nil {
+					return nil, err
+				}
 				targets := append([]string(nil), in.IPList...)
 				if in.CIDR != "" {
 					if strings.Contains(in.CIDR, "/") {
@@ -1209,6 +1293,9 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 			func(ctx context.Context, in *SNMPTestInput) (SNMPTestResult, error) {
 				if !validIP(in.IP) {
 					return SNMPTestResult{}, api.BadRequest("invalid ip %q", in.IP)
+				}
+				if err := checkScopeIPs(in.IP); err != nil {
+					return SNMPTestResult{}, err
 				}
 				if in.CredentialID != "" {
 					return a.TestSNMPHostWithCredential(in.IP, in.CredentialID, in.TimeoutSec), nil
@@ -1313,7 +1400,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 		api.Define(api.Operation{ID: "backups.get", Method: "GET", Path: "/backups/{id}", Tag: "backups", Scope: "backups:read", Risk: api.RiskRead, GroupAware: true, Idempotent: true,
 			Summary: "Consulter une sauvegarde", Description: "Métadonnées : équipement, type, taille, empreinte SHA-256, statut."},
 			func(ctx context.Context, in *IDInput) (models.Backup, error) { return a.backupDevice(ctx, in.ID) }),
-		api.Define(api.Operation{ID: "backups.content", Method: "GET", Path: "/backups/{id}/content", Tag: "backups", Scope: "backups:read", Risk: api.RiskRead, GroupAware: true, Idempotent: true,
+		api.Define(api.Operation{ID: "backups.content", Method: "GET", Path: "/backups/{id}/content", Tag: "backups", Scope: "backups:read", Risk: api.RiskRead, UntrustedOutput: true, GroupAware: true, Idempotent: true,
 			Summary: "Lire le contenu d'une sauvegarde", Description: "Par défaut, les lignes contenant des secrets (password, secret, community, key...) sont masquées. raw=true exige le scope backups:raw."},
 			func(ctx context.Context, in *BackupContentInput) (BackupContent, error) {
 				if _, err := a.backupDevice(ctx, in.ID); err != nil {
@@ -1331,7 +1418,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				}
 				return BackupContent{BackupID: in.ID, Redacted: !in.Raw, Lines: strings.Count(content, "\n") + 1, Content: content}, nil
 			}),
-		api.Define(api.Operation{ID: "backups.compare", Method: "POST", Path: "/backups/compare", Tag: "backups", Scope: "backups:read", Risk: api.RiskRead, GroupAware: true, Idempotent: true,
+		api.Define(api.Operation{ID: "backups.compare", Method: "POST", Path: "/backups/compare", Tag: "backups", Scope: "backups:read", Risk: api.RiskRead, UntrustedOutput: true, GroupAware: true, Idempotent: true,
 			Summary: "Comparer deux sauvegardes", Description: "Différences ligne à ligne entre deux sauvegardes (moteur du comparateur)."},
 			func(ctx context.Context, in *BackupCompareInput) (*diff.DiffResult, error) {
 				for _, id := range []string{in.BackupA, in.BackupB} {
@@ -1339,7 +1426,19 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 						return nil, err
 					}
 				}
-				return a.CompareBackups(in.BackupA, in.BackupB)
+				if api.PrincipalFrom(ctx).HasScope("backups:raw") {
+					return a.CompareBackups(in.BackupA, in.BackupB)
+				}
+				textA, err := a.backupMgr.GetContent(in.BackupA)
+				if err != nil {
+					return nil, err
+				}
+				textB, err := a.backupMgr.GetContent(in.BackupB)
+				if err != nil {
+					return nil, err
+				}
+				// Without backups:raw, secrets are masked on both sides.
+				return diff.Compare(redactConfig(textA), redactConfig(textB), diff.CompareOptions{})
 			}),
 		api.Define(api.Operation{ID: "backups.export_zip", Method: "POST", Path: "/backups/export", Tag: "backups", Scope: "backups:raw", Risk: api.RiskRead, Idempotent: true,
 			Summary: "Exporter des sauvegardes en ZIP", Description: "Archive ZIP vérifiée (intégrité SHA-256) renvoyée en base64. Contient les configurations brutes."},
@@ -1350,7 +1449,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				}
 				return fileContent(fmt.Sprintf("backups_%s.zip", time.Now().Format("20060102")), "application/zip", data, true), nil
 			}),
-		api.WithConfirmIf(api.WithDryRun(api.Define(api.Operation{ID: "commands.run", Method: "POST", Path: "/commands/run", Tag: "commands", Scope: "commands:run", Risk: api.RiskDestructive,
+		api.WithConfirmIf(api.WithDryRun(api.Define(api.Operation{ID: "commands.run", Method: "POST", Path: "/commands/run", Tag: "commands", Scope: "commands:run", Risk: api.RiskDestructive, UntrustedOutput: true,
 			Async: true, Exclusive: "commands", GroupAware: true, Timeout: 6 * time.Minute,
 			Summary: "Exécuter des commandes CLI sur plusieurs équipements", Description: "Exécute les commandes dans une session SSH interactive par équipement (10 en parallèle). Une confirmation est exigée sauf si toutes les commandes sont en lecture seule (show, display, get...).",
 			ResultHint: "liste CommandResult (sorties par commande et par équipement)."},
@@ -1358,18 +1457,18 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := validateCommands(in.Commands); err != nil {
 					return nil, err
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
 				raw, err := a.runSSHCommands(ctx, SSHCommandRequest{DeviceIDs: deviceIDs(devices), Commands: in.Commands})
-				return commandResults(devices, raw), err
+				return commandResults(ctx, devices, raw), err
 			}),
 			func(ctx context.Context, in *CommandsInput) (any, error) {
 				if err := validateCommands(in.Commands); err != nil {
 					return nil, err
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1377,7 +1476,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				return CommandsPreview{Devices: a.targets(devices, ""), Commands: in.Commands, ReadOnly: ro, RequiresConfirm: !ro}, nil
 			}),
 			func(in *CommandsInput) bool { return !commandsReadOnly(in.Commands) }),
-		api.WithConfirmIf(api.Define(api.Operation{ID: "commands.terminal", Method: "POST", Path: "/devices/{id}/terminal", Tag: "commands", Scope: "commands:run", Risk: api.RiskDestructive,
+		api.WithConfirmIf(api.Define(api.Operation{ID: "commands.terminal", Method: "POST", Path: "/devices/{id}/terminal", Tag: "commands", Scope: "commands:run", Risk: api.RiskDestructive, UntrustedOutput: true,
 			Async: true, Exclusive: "terminal", GroupAware: true, EventPrefixes: []string{"terminal:"}, Timeout: 3 * time.Minute,
 			Summary: "Exécuter une commande sur un équipement (terminal)", Description: "Équivalent du terminal SSH de l'application, avec flux de sortie (événements terminal:output). Confirmation exigée sauf commande en lecture seule.",
 			ResultHint: "TerminalResult (sortie complète)."},
@@ -1385,11 +1484,11 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := validateCommands([]string{in.Command}); err != nil {
 					return TerminalResult{}, err
 				}
-				if err := deviceAllowed(ctx, in.ID); err != nil {
+				if err := networkDeviceAllowed(ctx, in.ID); err != nil {
 					return TerminalResult{}, err
 				}
 				out, err := a.runTerminalCommand(ctx, in.ID, in.Command, in.CredentialID)
-				return TerminalResult{DeviceID: in.ID, Command: in.Command, Output: out}, err
+				return TerminalResult{DeviceID: in.ID, Command: in.Command, Output: deviceOutput(ctx, out)}, err
 			}),
 			func(in *TerminalInput) bool { return !commandsReadOnly([]string{in.Command}) }),
 		api.Define(api.Operation{ID: "playbooks.list", Method: "GET", Path: "/playbooks", Tag: "playbooks", Scope: "playbooks:read", Risk: api.RiskRead, Paginated: true, Idempotent: true,
@@ -1455,7 +1554,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := notFoundIfMissing(&models.Playbook{}, in.ID); err != nil {
 					return nil, err
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1475,7 +1574,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err != nil {
 					return nil, api.BadRequest("%v", err)
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1512,6 +1611,13 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 	)
 }
 
+func scanInScope(in *ScanInput) error {
+	if err := checkScopeRange(in.CIDR); err != nil {
+		return err
+	}
+	return checkScopeIPs(in.IPList...)
+}
+
 func (a *App) scanPreview(pv ScanPreview, in *ScanInput) (any, error) {
 	params, err := a.getSNMPParams(in.CredentialID)
 	if err != nil {
@@ -1538,22 +1644,51 @@ func (a *App) backupTargets(ctx context.Context, in *BackupInput) ([]models.Devi
 			return nil, api.BadRequest("invalid ip %q", ip)
 		}
 	}
+	if err := checkScopeIPs(in.IPList...); err != nil {
+		return nil, err
+	}
 	if len(in.DeviceIDs) == 0 && in.GroupID == "" {
 		if len(in.IPList) == 0 {
 			return nil, api.BadRequest("device_ids, group_id or ip_list is required")
 		}
 		return []models.Device{}, nil
 	}
-	return resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+	return networkTargets(ctx, in.DeviceIDs, in.GroupID)
 }
 
-func commandResults(devices []models.Device, raw []ssh.Result) []CommandResult {
+// networkTargets resolves the devices of an operation that connects to them
+// and enforces the authorized network scope.
+func networkTargets(ctx context.Context, ids []string, groupID string) ([]models.Device, error) {
+	devices, err := resolveTargets(ctx, ids, groupID)
+	if err != nil {
+		return nil, err
+	}
+	return devices, checkScopeDevices(devices)
+}
+
+func networkDeviceAllowed(ctx context.Context, id string) error {
+	_, err := networkTargets(ctx, []string{id}, "")
+	return err
+}
+
+// deviceOutput prepares text coming from equipment for API clients: terminal
+// control sequences are removed and secrets are masked unless the key holds
+// backups:raw.
+func deviceOutput(ctx context.Context, s string) string {
+	s = api.CleanOutput(s)
+	if api.PrincipalFrom(ctx).HasScope("backups:raw") {
+		return s
+	}
+	return redactConfig(s)
+}
+
+func commandResults(ctx context.Context, devices []models.Device, raw []ssh.Result) []CommandResult {
 	byID := map[string]bool{}
 	out := []CommandResult{}
 	for _, r := range raw {
-		cr := CommandResult{DeviceID: r.DeviceID, IP: r.IP, Outputs: r.Outputs, DurationMs: r.Duration.Milliseconds()}
-		if cr.Outputs == nil {
-			cr.Outputs = map[string]string{}
+		cr := CommandResult{DeviceID: r.DeviceID, IP: r.IP, Outputs: map[string]string{}, DurationMs: r.Duration.Milliseconds()}
+		for cmd, out := range r.Outputs {
+			cr.Outputs[cmd] = deviceOutput(ctx, out)
 		}
 		if r.Error != nil {
 			cr.Error = r.Error.Error()
@@ -1679,7 +1814,7 @@ func (a *App) registerAdminOps(r *api.Registry) {
 				}
 				return files, nil
 			}),
-		api.Define(api.Operation{ID: "logs.files.get", Method: "GET", Path: "/logs/files/{name}", Tag: "logs", Scope: "logs:read", Risk: api.RiskRead, Idempotent: true,
+		api.Define(api.Operation{ID: "logs.files.get", Method: "GET", Path: "/logs/files/{name}", Tag: "logs", Scope: "logs:read", Risk: api.RiskRead, UntrustedOutput: true, Idempotent: true,
 			Summary: "Lire un fichier journal", Description: "Contenu d'un fichier .log (option tail pour les dernières lignes)."},
 			func(ctx context.Context, in *LogFileInput) (map[string]any, error) {
 				content, err := a.GetLogFileContent(in.Name)
@@ -1693,7 +1828,7 @@ func (a *App) registerAdminOps(r *api.Registry) {
 					}
 					content = strings.Join(lines, "\n")
 				}
-				return map[string]any{"name": in.Name, "content": content}, nil
+				return map[string]any{"name": in.Name, "content": deviceOutput(ctx, content)}, nil
 			}),
 		api.Define(api.Operation{ID: "settings.get", Method: "GET", Path: "/settings", Tag: "settings", Scope: "settings:read", Risk: api.RiskRead, Idempotent: true,
 			Summary: "Lire les paramètres", Description: "Paramètres de l'application (thème, langue, dossier de sauvegarde, rétention...)."},
@@ -1701,7 +1836,7 @@ func (a *App) registerAdminOps(r *api.Registry) {
 		api.WithDryRun(api.Define(api.Operation{ID: "settings.update", Method: "PATCH", Path: "/settings", Tag: "settings", Scope: "settings:write", Risk: api.RiskWrite, Idempotent: true,
 			Summary: "Modifier les paramètres", Description: "Mise à jour partielle ; dry_run=true montre l'avant/après."},
 			func(ctx context.Context, in *SettingsInput) (AppSettings, error) {
-				ch, err := a.applySettings(in)
+				ch, err := a.applySettings(ctx, in)
 				if err != nil {
 					return AppSettings{}, err
 				}
@@ -1711,13 +1846,13 @@ func (a *App) registerAdminOps(r *api.Registry) {
 				auditAPI(a, "settings_updated", "settings", "app", "")
 				return ch.After, nil
 			}),
-			func(ctx context.Context, in *SettingsInput) (any, error) { return a.applySettings(in) }),
-		api.Define(api.Operation{ID: "tasks.cancel", Method: "POST", Path: "/tasks/{type}/cancel", Tag: "jobs", Scope: "jobs:cancel", Risk: api.RiskWrite, Idempotent: true,
+			func(ctx context.Context, in *SettingsInput) (any, error) { return a.applySettings(ctx, in) }),
+		api.Define(api.Operation{ID: "tasks.cancel", Method: "POST", Path: "/tasks/{type}/cancel", Tag: "jobs", Scope: "api:admin", Risk: api.RiskWrite, Idempotent: true,
 			Summary: "Arrêter une tâche du moteur", Description: "Arrête le scan, la sauvegarde ou le playbook en cours, qu'il ait été lancé depuis l'interface ou l'API."},
 			func(ctx context.Context, in *TaskInput) (map[string]bool, error) {
 				return map[string]bool{"cancelled": a.CancelTask(in.Type)}, nil
 			}),
-		api.Define(api.Operation{ID: "tasks.stop_all", Method: "POST", Path: "/tasks/stop-all", Tag: "jobs", Scope: "jobs:cancel", Risk: api.RiskWrite, Idempotent: true,
+		api.Define(api.Operation{ID: "tasks.stop_all", Method: "POST", Path: "/tasks/stop-all", Tag: "jobs", Scope: "api:admin", Risk: api.RiskWrite, Idempotent: true,
 			Summary: "Arrêter toutes les tâches", Description: "Arrêt d'urgence de toutes les tâches du moteur et des tâches API visibles par la clé."},
 			func(ctx context.Context, _ *api.NoInput) (TaskStopResult, error) {
 				n := 0

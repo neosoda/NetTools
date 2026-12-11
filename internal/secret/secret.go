@@ -25,3 +25,22 @@ func (m *Manager) Decrypt(ciphertext []byte) (string, error) {
 }
 
 var ErrDecryptFailed = errors.New("failed to decrypt secret")
+
+// EncryptForTransfer encrypts a secret so that another account of the same
+// computer can read it: on Windows, DPAPI with machine scope instead of user
+// scope. It is used to hand credentials over to the Windows service, which
+// re-encrypts them for its own account at startup (see NeedsRewrap).
+func (m *Manager) EncryptForTransfer(plaintext string) ([]byte, error) {
+	if plaintext == "" {
+		return nil, nil
+	}
+	return encryptTransfer(plaintext)
+}
+
+// NeedsRewrap reports a secret encrypted by EncryptForTransfer that should be
+// re-encrypted with Encrypt by the account that will use it.
+func (m *Manager) NeedsRewrap(ciphertext []byte) bool {
+	return len(ciphertext) > len(transferPrefix) && string(ciphertext[:len(transferPrefix)]) == transferPrefix
+}
+
+const transferPrefix = "dpapi-machine:"

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 func encryptPlatform(plaintext string) ([]byte, error) {
@@ -31,7 +32,18 @@ func encryptPlatform(plaintext string) ([]byte, error) {
 	return []byte(base64.StdEncoding.EncodeToString(ct)), nil
 }
 
+// encryptTransfer: the fallback key is not tied to an account, so the
+// transfer format only marks the secret for re-encryption.
+func encryptTransfer(plaintext string) ([]byte, error) {
+	enc, err := encryptPlatform(plaintext)
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(transferPrefix), enc...), nil
+}
+
 func decryptPlatform(ciphertext []byte) (string, error) {
+	ciphertext = []byte(strings.TrimPrefix(string(ciphertext), transferPrefix))
 	key := fallbackKey()
 	decoded, err := base64.StdEncoding.DecodeString(string(ciphertext))
 	if err != nil {
