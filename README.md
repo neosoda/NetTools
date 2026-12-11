@@ -175,10 +175,11 @@ Le frontend et le backend disposent de contrôles automatisés ; leur existence 
 NetTools manipule des informations d'infrastructure sensibles.
 
 - Sous Windows, **les identifiants sont protégés par DPAPI**, mais les sauvegardes, exports, logs et la base locale ne sont **pas automatiquement chiffrés dans leur ensemble**.
-- **Les clés d'hôte SSH ne sont pas encore vérifiées**. Tenez compte de cette limite avant tout usage dans un environnement non fiable.
+- **Les clés d'hôte SSH sont vérifiées** (mémorisation à la première connexion, refus si la clé change, approbation explicite de la nouvelle empreinte) ; les équipements anciens peuvent être exclus individuellement.
 - Les **playbooks peuvent modifier les équipements** : validez leurs commandes et n'intervenez que sur des réseaux autorisés.
 - Les audits ne concluent pas sur une sauvegarde absente ou inexploitable ; les recommandations restent **consultatives** et n'exécutent **aucune remédiation**.
-- Les tâches planifiées s'exécutent **pendant que l'application est ouverte**, ou en mode sans interface `--headless` ; NetTools ne s'installe pas lui-même comme service Windows.
+- Les tâches planifiées s'exécutent pendant que l'application est ouverte, ou en continu avec le **service Windows** (`NetTools.exe --service install`) ou le mode `--headless`. Un seul moteur s'exécute par dossier de données ; l'interface se connecte au service s'il tourne ([docs/api/SERVICE.md](docs/api/SERVICE.md)).
+- Les agents IA et applications passent par l'API et MCP, avec les permissions définies par l'administrateur : jeton de confirmation lié à chaque modification, approbation humaine possible par clé, sorties d'équipements signalées comme non fiables ([docs/api](docs/api/README.md)).
 
 Consultez [**SECURITY.md**](SECURITY.md) pour les vulnérabilités, le signalement confidentiel et les limites détaillées.
 

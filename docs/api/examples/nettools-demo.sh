@@ -36,10 +36,13 @@ if [ -z "$PB" ]; then
 fi
 api POST "/api/v1/playbooks/${PB}/run?dry_run=true" "{\"group_id\":\"$GID\"}" | jq -c '.data | {dry_run, steps: [.preview.playbook.steps[].commands[]]}'
 echo "9. Modification autorisée"
-if [ "$APPLY" = "--apply" ]; then
-  api POST "/api/v1/playbooks/${PB}/run?confirm=true&wait=120" "{\"group_id\":\"$GID\"}" -H "Idempotency-Key: demo-ntp-$GID" | jq -c '.data | {id, status}'
-else
-  api POST "/api/v1/playbooks/${PB}/run" "{\"group_id\":\"$GID\"}" | jq -c '.error | {code, message}'
+# Sans confirmation : 428 + jeton à usage unique lié à cette opération et ces cibles.
+R=$(api POST "/api/v1/playbooks/${PB}/run?wait=120" "{\"group_id\":\"$GID\"}")
+echo "$R" | jq -c '.error | {code, message}'
+TOKEN=$(echo "$R" | jq -r '.error.details.confirmation_token // empty')
+if [ "$APPLY" = "--apply" ] && [ -n "$TOKEN" ]; then
+  api POST "/api/v1/playbooks/${PB}/run?wait=120" "{\"group_id\":\"$GID\"}" \
+    -H "X-NetTools-Confirm: $TOKEN" -H "Idempotency-Key: demo-ntp-$GID" | jq -c 'if .data then .data | {id, status} else .error | {code, message} end'
 fi
 echo "10. Historique et audit"
 api GET '/api/v1/jobs?limit=5' | jq -r '.data[] | "   job \(.operation)\t\(.status)"'

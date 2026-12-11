@@ -8,7 +8,39 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
-### Ajouts
+## [1.9.0] - 2026-12-11
+
+### Ajouts — autonomie et exploitation
+- **Service Windows** : `NetTools.exe --service install|start|stop|status|uninstall`. Le service démarre automatiquement (démarrage différé) sous `NT AUTHORITY\LocalService`, se relance de façon contrôlée après incident (3 tentatives) et stocke ses données dans `%ProgramData%\NetTools` (ACL restreintes). La clé d'administration est affichée une seule fois. Voir [docs/api/SERVICE.md](docs/api/SERVICE.md).
+- **Un seul moteur par dossier de données** (verrou `engine.lock`) : l'interface, `--headless` et le service ne peuvent plus exécuter le planificateur en double. Un second `--headless` sort avec le code 3.
+- **Interface connectée au moteur existant** : lancée pendant qu'un service ou un moteur headless tourne, l'interface le pilote via l'API (écran de connexion, clé conservée chiffrée, événements relayés en temps réel, indicateur dans la barre latérale) au lieu d'en démarrer un second. Le mode de bureau autonome est inchangé.
+- **Persistance** : l'historique des tâches API, les clés d'idempotence et les confirmations sont enregistrés dans SQLite (WAL, `busy_timeout`, clés étrangères actives sur chaque connexion), avec une rétention configurable (`job_retention_days`, `job_retention_max`, `result_max_bytes`).
+- **Reprise sûre** : après un arrêt brutal, les tâches en cours passent à `interrupted` et les requêtes idempotentes à `outcome_unknown` ; rien n'est relancé automatiquement. Arrêt propre sur Ctrl+C, arrêt du service ou fermeture : tâches annulées, planificateur arrêté, base fermée, verrou libéré.
+- **Planificateur** : aucune exécution en chevauchement, et réservation atomique de chaque occurrence en base.
+- **Supervision** : `GET /api/v1/engine` (mode, uptime, base, planificateur, tâches, approbations, clients récents), `GET /api/v1/metrics` (Prometheus), `GET /api/v1/health` indique le mode et l'état de la base (503 si dégradée).
+
+### Ajouts — IA et MCP
+- **Ressources MCP** (guide, état du moteur, inventaire, groupes, tâches, sauvegardes, approbations, modèles d'URI) et **prompts MCP** (diagnostic, audit, sauvegarde, changement contrôlé, analyse de tâche), soumis aux mêmes permissions que les outils.
+- **Intentions** `observation` / `diagnostic` / `modification` sur chaque opération (catalogue et descriptions MCP).
+- **Réponses économes** : résultats MCP en un seul bloc JSON compact, 50 éléments par défaut, projection `fields` sur les listes.
+- Validation de l'en-tête `MCP-Protocol-Version`. Interopérabilité vérifiée avec MCP Inspector (HTTP et stdio) et Claude Code.
+- Configurations prêtes à l'emploi pour Claude Code, Claude Desktop, Codex CLI, Gemini CLI et OpenCode ([docs/api/CLIENTS_IA.md](docs/api/CLIENTS_IA.md)), générées aussi par la page API.
+
+### Sécurité
+- **Confirmation liée au contenu** : une opération destructive renvoie un jeton `ntc_…` à usage unique (15 min), lié à la clé, à l'opération, aux paramètres et aux cibles exactes. `confirm=true` ne suffit plus ; un jeton ne peut ni être rejoué ni servir pour d'autres équipements ou commandes.
+- **Approbation humaine** par clé (`require_approval`) : les opérations destructives d'un agent IA attendent l'accord d'un administrateur (page API › Approbations ou `/api/v1/approvals`) ; aucune clé ne peut approuver ses propres demandes.
+- **Vérification des clés d'hôte SSH** : mémorisation à la première connexion, refus si la clé change, approbation de l'empreinte exacte (page API › Diagnostic ou `/api/v1/ssh/host-keys`). Politiques `tofu` (défaut), `strict`, `off` ; exclusion individuelle des équipements anciens (`host_key_policy: legacy`).
+- **Pas d'exfiltration d'identifiants** : sans `credentials:write`, impossible d'associer un identifiant, de changer l'adresse ou le port d'un équipement qui en utilise un, de désactiver la vérification de clé d'hôte ou d'importer des équipements avec identifiant.
+- **Pas d'élévation de privilèges** : une clé ne peut créer qu'une clé de droits inférieurs ou égaux ; le flux d'événements ne montre à une clé non administratrice que ses propres tâches ; `tasks.cancel` et `tasks.stop_all` réservés à `api:admin`.
+- **Secrets masqués** dans les sorties de commandes et du terminal, les comparaisons de sauvegardes, les fichiers journaux, les événements SSE et les entrées historisées (sauf `backups:raw`).
+- **Sorties d'équipements non fiables** : séquences ANSI et caractères de contrôle supprimés ; avertissement anti-injection de prompt pour les agents MCP.
+- Une redirection (`>`, `| redirect`, `| tee`, `| append`, `| save`…) n'est plus considérée comme une commande en lecture seule.
+- Les requêtes de navigateur d'une autre origine sont refusées par l'API locale.
+
+### Interface
+- **Page API repensée** : état du moteur et clients connectés, tâches en direct et historique (filtre « interrompues »), approbations, clés (option « approbation requise »), générateur de configuration des clients IA, autodiagnostic et clés d'hôte SSH, audit, configuration, documentation interactive.
+
+### Ajouts (API-first, depuis 1.8.1)
 - **API REST et serveur MCP** : toutes les fonctions métier de NetTools sont pilotables par API (`/api/v1`) et par MCP (`/mcp`) avec le même moteur que l'interface. Fonctions incluses :
   - Contrat OpenAPI 3.1 et Swagger UI embarqué hors ligne.
   - Catalogue `/capabilities` pour les agents IA.
@@ -29,6 +61,8 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ### Maintenance
 - Workflow GitHub Actions `release.yml` : publication automatique de la release Windows (exe versionné + SHA-256) lorsque la version de `wails.json` change sur `master`.
+- CI : test de fumée du service Windows (installation, démarrage, santé, refus d'un second moteur, arrêt, désinstallation).
+- Commutateur simulé enrichi : sortie piégée (`show logging`) et nouvelle clé d'hôte à chaque démarrage.
 
 ## [1.8.1] - 2026-12-10
 

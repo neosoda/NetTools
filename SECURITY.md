@@ -18,10 +18,12 @@ cible Windows 10/11 x64 ; Linux/macOS n'ont pas de garantie de support produit.
 
 ## Limites connues
 
-- SSH ne vérifie actuellement pas les clés d'hôte : le callback utilise
-  `InsecureIgnoreHostKey`. Le commentaire existant « TOFU » ne correspond pas
-  à une véritable mémorisation/vérification de clés. Utilisez un réseau de
-  confiance ; une correction requiert une décision de compatibilité séparée.
+- Depuis la version 1.9.0, SSH vérifie les clés d'hôte : la clé est mémorisée à
+  la première connexion (TOFU) puis toute clé différente est refusée jusqu'à
+  l'approbation de sa nouvelle empreinte. La première connexion reste
+  vulnérable à une interception (politique `strict` pour l'empêcher). Les
+  équipements exclus (`host_key_policy: legacy`), la politique `off` et
+  l'exécuteur de playbooks Netmiko ne vérifient pas la clé.
 - Hors Windows, sans `NETTOOLS_SECRET_KEY`, la clé AES est dérivée du nom
   d'hôte et n'est pas un secret fort. Le chiffrement ne protège pas d'un compte
   local compromis. Windows utilise DPAPI.

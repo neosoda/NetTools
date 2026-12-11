@@ -121,12 +121,15 @@ $plan = (Invoke-NetTools POST "/api/v1/playbooks/$($pb.id)/run?dry_run=true" $ta
 "    dry_run=$($plan.dry_run), étapes : $(@($plan.preview.playbook.steps).Count), cibles : $(@($plan.preview.devices).Count)"
 
 "9. Modification autorisée"
-if ($Apply) {
-    $job = (Invoke-NetTools POST "/api/v1/playbooks/$($pb.id)/run?confirm=true&wait=120" $target -Headers @{ "Idempotency-Key" = "demo-ntp-$($grp.id)" }).Doc.data
-    "    job $($job.id) : $($job.status)"
-} else {
-    $r = Invoke-NetTools POST "/api/v1/playbooks/$($pb.id)/run" $target -Expect 428
-    "    sans confirmation -> $($r.Status) $($r.Doc.error.code) (relancer avec -Apply)"
+# Sans confirmation : 428 + jeton à usage unique lié à cette opération et ces cibles.
+$r = Invoke-NetTools POST "/api/v1/playbooks/$($pb.id)/run?wait=120" $target -Expect 428
+$token = $r.Doc.error.details.confirmation_token
+"    sans confirmation -> $($r.Status) $($r.Doc.error.code)"
+if ($Apply -and $token) {
+    $job = (Invoke-NetTools POST "/api/v1/playbooks/$($pb.id)/run?wait=120" $target -Headers @{ "X-NetTools-Confirm" = $token; "Idempotency-Key" = "demo-ntp-$($grp.id)" }).Doc.data
+    "    confirmé par jeton -> job $($job.id) : $($job.status)"
+} elseif (-not $Apply) {
+    "    (relancer avec -Apply pour confirmer avec le jeton)"
 }
 
 "10. Historique et audit"
