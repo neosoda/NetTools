@@ -46,6 +46,10 @@ type App struct {
 	scanCancel  context.CancelFunc // cancel running scan
 	taskCancels map[string]context.CancelFunc // named task cancellations
 	lastScanIDs []string           // device IDs from last scan
+
+	gui    bool                        // Wails runtime available (false in headless mode)
+	events func(name string, data any) // API event sink (SSE, job progress)
+	apiRt  *apiRuntime                 // REST/MCP API server
 }
 
 func NewApp() *App {
@@ -54,17 +58,36 @@ func NewApp() *App {
 	}
 }
 
-// startup is called at application start
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-
-	// Determine data directory
+// defaultDataDir returns %APPDATA%\NetTools (or ~/NetTools elsewhere).
+func defaultDataDir() string {
 	appData := os.Getenv("APPDATA")
 	if appData == "" {
 		home, _ := os.UserHomeDir()
 		appData = home
 	}
-	a.dataDir = filepath.Join(appData, "NetTools")
+	return filepath.Join(appData, "NetTools")
+}
+
+// startup is called at application start
+func (a *App) startup(ctx context.Context) {
+	a.gui = true
+	if err := a.initCore(ctx, defaultDataDir()); err != nil {
+		runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type:    runtime.ErrorDialog,
+			Title:   "Database Error",
+			Message: "Failed to initialize database: " + err.Error(),
+		})
+		runtime.Quit(ctx)
+		return
+	}
+	a.autoStartAPI()
+}
+
+// initCore initializes the business engine shared by the desktop interface,
+// the REST/MCP API and the headless service.
+func (a *App) initCore(ctx context.Context, dataDir string) error {
+	a.ctx = ctx
+	a.dataDir = dataDir
 
 	// Initialize logger
 	logDir := filepath.Join(a.dataDir, "logs")
@@ -75,13 +98,7 @@ func (a *App) startup(ctx context.Context) {
 	// Initialize database
 	if err := db.Init(a.dataDir); err != nil {
 		logger.Error("database init failed", err)
-		runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
-			Type:    runtime.ErrorDialog,
-			Title:   "Database Error",
-			Message: "Failed to initialize database: " + err.Error(),
-		})
-		runtime.Quit(ctx)
-		return
+		return err
 	}
 
 	// Initialize services
@@ -122,7 +139,9 @@ func (a *App) startup(ctx context.Context) {
 	// Clean old logs based on retention setting
 	a.cleanOldLogs()
 
+	a.initAPI()
 	logger.Info("NetTools démarré")
+	return nil
 }
 
 // cleanOldLogs removes audit log DB entries and log files older than retention days
@@ -145,6 +164,7 @@ func (a *App) cleanOldLogs() {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.stopAPI()
 	if a.sched != nil {
 		a.sched.Stop()
 	}
@@ -156,13 +176,21 @@ func (a *App) shutdown(ctx context.Context) {
 // ─────────────────────────────────────────────
 
 func (a *App) emitEvent(eventName string, optionalData ...interface{}) {
-	if a.ctx == nil {
+	if a.events != nil {
+		var data any
+		if len(optionalData) > 0 {
+			data = optionalData[0]
+		}
+		a.events(eventName, data)
+	}
+	// The Wails runtime aborts the process when called without a GUI context.
+	if a.ctx == nil || !a.gui {
 		return
 	}
 	defer func() {
 		_ = recover()
 	}()
-	runtime.EventsEmit(a.ctx, eventName, optionalData...)
+	a.emitEvent(eventName, optionalData...)
 }
 
 func (a *App) registerTaskCancel(taskType string, cancel context.CancelFunc) func() {
@@ -474,7 +502,12 @@ func (a *App) exportDevicesCSV(devices []models.Device, baseName, title string) 
 	if err != nil || savePath == "" {
 		return nil
 	}
-	f, err := os.Create(savePath)
+	return writeDevicesCSV(savePath, devices)
+}
+
+// writeDevicesCSV writes the inventory CSV export.
+func writeDevicesCSV(destPath string, devices []models.Device) error {
+	f, err := os.Create(destPath)
 	if err != nil {
 		return err
 	}
@@ -815,6 +848,10 @@ func (a *App) GetDevicesByIPs(ips []string) []models.Device {
 
 // TestDeviceConnection tests SSH connectivity to a device
 func (a *App) TestDeviceConnection(deviceID string) map[string]interface{} {
+	return a.testDeviceConnection(a.ctx, deviceID)
+}
+
+func (a *App) testDeviceConnection(parent context.Context, deviceID string) map[string]interface{} {
 	var device models.Device
 	if err := db.DB.First(&device, "id = ?", deviceID).Error; err != nil {
 		return map[string]interface{}{"success": false, "error": err.Error()}
@@ -825,7 +862,7 @@ func (a *App) TestDeviceConnection(deviceID string) map[string]interface{} {
 		return map[string]interface{}{"success": false, "error": "credentials not found: " + err.Error()}
 	}
 
-	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 
 	sess, err := ssh.Connect(ctx, ssh.ConnectParams{
@@ -1083,6 +1120,10 @@ type ScanRequest struct {
 }
 
 func (a *App) ScanNetwork(req ScanRequest) ([]models.Device, error) {
+	return a.scanNetwork(a.ctx, req)
+}
+
+func (a *App) scanNetwork(parent context.Context, req ScanRequest) ([]models.Device, error) {
 	params, err := a.getSNMPParams(req.CredentialID)
 	if err != nil {
 		return nil, fmt.Errorf("load SNMP credential: %w", err)
@@ -1117,7 +1158,7 @@ func (a *App) ScanNetwork(req ScanRequest) ([]models.Device, error) {
 	if a.scanCancel != nil {
 		a.scanCancel()
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 	a.scanCancel = cancel
 	if a.taskCancels == nil {
 		a.taskCancels = make(map[string]context.CancelFunc)
@@ -1154,7 +1195,7 @@ func (a *App) ScanNetwork(req ScanRequest) ([]models.Device, error) {
 		if total > 0 {
 			pct = done * 100 / total
 		}
-		runtime.EventsEmit(a.ctx, "scan:progress", map[string]interface{}{
+		a.emitEvent("scan:progress", map[string]interface{}{
 			"ip":      ip,
 			"done":    done,
 			"total":   total,
@@ -1222,7 +1263,7 @@ func (a *App) ScanNetwork(req ScanRequest) ([]models.Device, error) {
 	logger.AuditAction(a.ctx, "network_scan", "scan", scanTarget,
 		fmt.Sprintf(`{"found":%d,"duration_ms":%d}`, len(discovered), time.Since(start).Milliseconds()),
 		"success", time.Since(start).Milliseconds())
-	runtime.EventsEmit(a.ctx, "scan:complete", map[string]interface{}{
+	a.emitEvent("scan:complete", map[string]interface{}{
 		"found":       len(discovered),
 		"responded":   responded,
 		"no_response": noResponse,
@@ -1617,6 +1658,10 @@ type BackupRequest struct {
 }
 
 func (a *App) RunBackup(req BackupRequest) ([]models.Backup, error) {
+	return a.runBackup(a.ctx, req)
+}
+
+func (a *App) runBackup(parent context.Context, req BackupRequest) ([]models.Backup, error) {
 	configType := req.ConfigType
 	if configType == "" {
 		configType = "running"
@@ -1679,7 +1724,7 @@ func (a *App) RunBackup(req BackupRequest) ([]models.Backup, error) {
 					Status:       "failed",
 					ErrorMessage: errMsg,
 				})
-				runtime.EventsEmit(a.ctx, "backup:progress", map[string]interface{}{
+				a.emitEvent("backup:progress", map[string]interface{}{
 					"device_id": device.ID,
 					"device_ip": device.IP,
 					"status":    "failed",
@@ -1689,7 +1734,7 @@ func (a *App) RunBackup(req BackupRequest) ([]models.Backup, error) {
 			}
 		}
 
-		runtime.EventsEmit(a.ctx, "backup:progress", map[string]interface{}{
+		a.emitEvent("backup:progress", map[string]interface{}{
 			"device_id": device.ID,
 			"device_ip": device.IP,
 			"status":    "running",
@@ -1712,7 +1757,7 @@ func (a *App) RunBackup(req BackupRequest) ([]models.Backup, error) {
 	}
 
 	// Run backups concurrently (5 workers by default)
-	backupCtx, cancel := context.WithCancel(a.ctx)
+	backupCtx, cancel := context.WithCancel(parent)
 	cleanup := a.registerTaskCancel("backup", cancel)
 	defer cleanup()
 	defer cancel()
@@ -1745,7 +1790,7 @@ func (a *App) RunBackup(req BackupRequest) ([]models.Backup, error) {
 		if total > 0 {
 			pct = done * 100 / total
 		}
-		runtime.EventsEmit(a.ctx, "backup:progress", map[string]interface{}{
+		a.emitEvent("backup:progress", map[string]interface{}{
 			"device_id": deviceID,
 			"device_ip": deviceIP,
 			"status":    status,
@@ -1781,7 +1826,7 @@ func (a *App) RunBackup(req BackupRequest) ([]models.Backup, error) {
 			status, time.Since(start).Milliseconds())
 	}
 
-	runtime.EventsEmit(a.ctx, "backup:complete", map[string]interface{}{
+	a.emitEvent("backup:complete", map[string]interface{}{
 		"total":    len(results),
 		"success":  countStatus(results, "success"),
 		"suspect":  countStatus(results, "suspect"),
@@ -1820,6 +1865,10 @@ func (a *App) ExportBackupsZip(backupIDs []string) (string, error) {
 
 // RunTerminalCommand executes a command on a device via SSH and streams output
 func (a *App) RunTerminalCommand(deviceID string, command string, credentialID string) (string, error) {
+	return a.runTerminalCommand(a.ctx, deviceID, command, credentialID)
+}
+
+func (a *App) runTerminalCommand(parent context.Context, deviceID string, command string, credentialID string) (string, error) {
 	var device models.Device
 	if err := db.DB.First(&device, "id = ?", deviceID).Error; err != nil {
 		return "", fmt.Errorf("équipement introuvable: %w", err)
@@ -1830,7 +1879,7 @@ func (a *App) RunTerminalCommand(deviceID string, command string, credentialID s
 	}
 
 	emitLine := func(line string, isError bool) {
-		runtime.EventsEmit(a.ctx, "terminal:output", map[string]interface{}{
+		a.emitEvent("terminal:output", map[string]interface{}{
 			"device_id": deviceID,
 			"line":      line,
 			"error":     isError,
@@ -1849,7 +1898,7 @@ func (a *App) RunTerminalCommand(deviceID string, command string, credentialID s
 
 	emitLine(fmt.Sprintf("Connexion SSH à %s (%s) port %d...\n", device.Hostname, device.IP, device.SSHPort), false)
 
-	ctx, cancel := context.WithTimeout(a.ctx, 120*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
 	defer cancel()
 
 	sess, err := ssh.Connect(ctx, ssh.ConnectParams{
@@ -1973,24 +2022,27 @@ func (a *App) CompareBackups(backupIDA, backupIDB string) (*diff.DiffResult, err
 // ─────────────────────────────────────────────
 
 func (a *App) RunAudit(deviceIDs []string) ([]audit.AuditReport, error) {
-	return a.runAudits(deviceIDs, nil)
+	return a.runAudits(a.ctx, deviceIDs, nil)
 }
 
 // RunAuditFiltered runs audit with specific device IDs and rule IDs (empty ruleIDs = all enabled rules)
 func (a *App) RunAuditFiltered(deviceIDs []string, ruleIDs []string) ([]audit.AuditReport, error) {
-	return a.runAudits(deviceIDs, ruleIDs)
+	return a.runAudits(a.ctx, deviceIDs, ruleIDs)
 }
 
-func (a *App) runAudits(deviceIDs, ruleIDs []string) ([]audit.AuditReport, error) {
+func (a *App) runAudits(ctx context.Context, deviceIDs, ruleIDs []string) ([]audit.AuditReport, error) {
 	var reports []audit.AuditReport
 
 	for _, deviceID := range deviceIDs {
+		if err := ctx.Err(); err != nil {
+			return reports, err
+		}
 		var device models.Device
 		if err := db.DB.First(&device, "id = ?", deviceID).Error; err != nil {
 			reports = append(reports, audit.AuditReport{DeviceID: deviceID, Status: "error", ErrorMessage: "Équipement introuvable dans l’inventaire."})
 			continue
 		}
-		report := a.auditDevice(device, ruleIDs)
+		report := a.auditDevice(ctx, device, ruleIDs)
 		reports = append(reports, report)
 		auditStatus := "success"
 		if report.Status == "error" {
@@ -2003,7 +2055,7 @@ func (a *App) runAudits(deviceIDs, ruleIDs []string) ([]audit.AuditReport, error
 	return reports, nil
 }
 
-func (a *App) auditDevice(device models.Device, ruleIDs []string) audit.AuditReport {
+func (a *App) auditDevice(parent context.Context, device models.Device, ruleIDs []string) audit.AuditReport {
 	base := audit.AuditReport{DeviceID: device.ID, DeviceIP: device.IP, DeviceHost: device.Hostname, Status: "error"}
 	var latestBackup models.Backup
 	if err := db.DB.Where("device_id = ?", device.ID).Order("created_at DESC").First(&latestBackup).Error; err != nil {
@@ -2022,7 +2074,7 @@ func (a *App) auditDevice(device models.Device, ruleIDs []string) audit.AuditRep
 		base.ErrorMessage = "La sauvegarde validée est inaccessible ou vide. Relancez une sauvegarde avant l’audit."
 		return base
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	report, err := a.auditEngine.Run(ctx, audit.AuditRequest{Device: device, Config: content, RuleIDs: ruleIDs})
 	if err != nil || report == nil {
@@ -2081,7 +2133,11 @@ type SSHCommandRequest struct {
 }
 
 func (a *App) RunSSHCommands(req SSHCommandRequest) ([]ssh.Result, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
+	return a.runSSHCommands(a.ctx, req)
+}
+
+func (a *App) runSSHCommands(parent context.Context, req SSHCommandRequest) ([]ssh.Result, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 
 	engine := ssh.NewEngine(10)
@@ -2150,6 +2206,10 @@ type PlaybookRunRequest struct {
 }
 
 func (a *App) RunPlaybook(req PlaybookRunRequest) ([]playbook.ExecutionResult, error) {
+	return a.runPlaybook(a.ctx, req)
+}
+
+func (a *App) runPlaybook(parent context.Context, req PlaybookRunRequest) ([]playbook.ExecutionResult, error) {
 	var pb models.Playbook
 	if err := db.DB.First(&pb, "id = ?", req.PlaybookID).Error; err != nil {
 		return nil, fmt.Errorf("playbook not found: %w", err)
@@ -2163,7 +2223,7 @@ func (a *App) RunPlaybook(req PlaybookRunRequest) ([]playbook.ExecutionResult, e
 	totalDevices := len(req.DeviceIDs)
 	var results []playbook.ExecutionResult
 
-	playbookCtx, cancel := context.WithCancel(a.ctx)
+	playbookCtx, cancel := context.WithCancel(parent)
 	cleanup := a.registerTaskCancel("playbook", cancel)
 	defer cleanup()
 	defer cancel()

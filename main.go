@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/wailsapp/wails/v2"
@@ -15,6 +16,12 @@ import (
 var assets embed.FS
 
 func main() {
+	if sub, err := fs.Sub(assets, "frontend/dist/swagger-ui"); err == nil {
+		docsAssets = sub
+	}
+	if runCLI(os.Args[1:]) {
+		return
+	}
 	app := NewApp()
 
 	err := wails.Run(&options.App{

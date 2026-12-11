@@ -47,6 +47,7 @@ NetTools réunit les opérations quotidiennes d'administration réseau dans une 
 | ▶️ | **Playbooks YAML** | Exécuter des séquences SSH, suivre les commandes et résultats en direct et demander l'arrêt d'une opération. |
 | 🗓️ | **Planificateur** | Planifier scans, sauvegardes, audits, playbooks et commandes SSH avec une programmation adaptée. |
 | 📋 | **Journaux & paramètres** | Gérer les profils d'accès, le dossier des sauvegardes, les journaux, leur rétention et les préférences. |
+| 🔌 | **API REST & MCP** | Piloter toutes ces fonctions par script ou agent IA : OpenAPI 3.1, Swagger, MCP, clés à scopes, simulation et confirmation. Désactivée par défaut, locale uniquement ([guide](docs/api/README.md)). |
 
 <sub>Les modules Topologie et suivi des ports ont été retirés en v1.6.0. NetTools ne prétend pas certifier la conformité d'un réseau.</sub>
 
@@ -177,7 +178,7 @@ NetTools manipule des informations d'infrastructure sensibles.
 - **Les clés d'hôte SSH ne sont pas encore vérifiées**. Tenez compte de cette limite avant tout usage dans un environnement non fiable.
 - Les **playbooks peuvent modifier les équipements** : validez leurs commandes et n'intervenez que sur des réseaux autorisés.
 - Les audits ne concluent pas sur une sauvegarde absente ou inexploitable ; les recommandations restent **consultatives** et n'exécutent **aucune remédiation**.
-- Les tâches planifiées s'exécutent **pendant que l'application est ouverte** ; NetTools n'est pas un service Windows permanent.
+- Les tâches planifiées s'exécutent **pendant que l'application est ouverte**, ou en mode sans interface `--headless` ; NetTools ne s'installe pas lui-même comme service Windows.
 
 Consultez [**SECURITY.md**](SECURITY.md) pour les vulnérabilités, le signalement confidentiel et les limites détaillées.
 
@@ -196,6 +197,7 @@ N'incluez **jamais** de secrets, d'adresses internes sensibles ni de configurati
 | [📘 Guide utilisateur](NOTICE.md) | Utilisation de chaque module, paramètres et dépannage |
 | [🛠️ Documentation technique](docs/README.md) | Guides de développement et références |
 | [🏗️ Architecture](docs/ARCHITECTURE.md) | Frontend, backend, données et responsabilités |
+| [🔌 API et MCP](docs/api/README.md) | API REST, sécurité, déploiement, agents IA et matrice de couverture |
 | [📋 Historique](CHANGELOG.md) | Évolutions du projet |
 | [🛡️ Politique de sécurité](SECURITY.md) | Signalement et limites connues |
 

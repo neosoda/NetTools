@@ -6,6 +6,10 @@ export function AssignDevicesToGroup(arg1, arg2) {
   return window['go']['main']['App']['AssignDevicesToGroup'](arg1, arg2);
 }
 
+export function CancelAPIJob(arg1) {
+  return window['go']['main']['App']['CancelAPIJob'](arg1);
+}
+
 export function CancelBackup() {
   return window['go']['main']['App']['CancelBackup']();
 }
@@ -32,6 +36,10 @@ export function CompareBackups(arg1, arg2) {
 
 export function CompareDiff(arg1) {
   return window['go']['main']['App']['CompareDiff'](arg1);
+}
+
+export function CreateAPIKey(arg1) {
+  return window['go']['main']['App']['CreateAPIKey'](arg1);
 }
 
 export function DeleteAuditRule(arg1) {
@@ -72,6 +80,22 @@ export function ExportInventory(arg1, arg2) {
 
 export function ExportScan(arg1, arg2) {
   return window['go']['main']['App']['ExportScan'](arg1, arg2);
+}
+
+export function GetAPIJobs() {
+  return window['go']['main']['App']['GetAPIJobs']();
+}
+
+export function GetAPIOverview() {
+  return window['go']['main']['App']['GetAPIOverview']();
+}
+
+export function GetAPIRequests(arg1) {
+  return window['go']['main']['App']['GetAPIRequests'](arg1);
+}
+
+export function GetAPIScopes() {
+  return window['go']['main']['App']['GetAPIScopes']();
 }
 
 export function GetAllBackups() {
@@ -142,6 +166,18 @@ export function ImportInventoryJSON() {
   return window['go']['main']['App']['ImportInventoryJSON']();
 }
 
+export function ListAPIKeys() {
+  return window['go']['main']['App']['ListAPIKeys']();
+}
+
+export function OpenAPIDocs() {
+  return window['go']['main']['App']['OpenAPIDocs']();
+}
+
+export function RevokeAPIKey(arg1) {
+  return window['go']['main']['App']['RevokeAPIKey'](arg1);
+}
+
 export function RunAudit(arg1) {
   return window['go']['main']['App']['RunAudit'](arg1);
 }
@@ -168,6 +204,10 @@ export function RunScheduledJobNow(arg1) {
 
 export function RunTerminalCommand(arg1, arg2, arg3) {
   return window['go']['main']['App']['RunTerminalCommand'](arg1, arg2, arg3);
+}
+
+export function SaveAPIConfig(arg1) {
+  return window['go']['main']['App']['SaveAPIConfig'](arg1);
 }
 
 export function SaveAuditRule(arg1) {

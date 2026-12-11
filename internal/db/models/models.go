@@ -171,3 +171,19 @@ type PlaybookExecution struct {
 // DeviceLink represents a physical link discovered via LLDP between two devices.
 // LocalDeviceID is always a known device in the DB.
 // RemoteDeviceID is set when the remote endpoint is also known in the DB (empty otherwise).
+
+// APIKey is a revocable credential for the NetTools REST/MCP API. Only a
+// SHA-256 hash of the secret is stored; the clear key is shown once.
+type APIKey struct {
+	ID            string     `json:"id" gorm:"primaryKey"`
+	Name          string     `json:"name" gorm:"not null"`
+	Prefix        string     `json:"prefix" gorm:"uniqueIndex;not null"`
+	Hash          string     `json:"-" gorm:"not null"`
+	Scopes        string     `json:"-"` // JSON array
+	AllowedGroups string     `json:"-"` // JSON array of device group IDs; empty = all
+	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	RevokedAt     *time.Time `json:"revoked_at"`
+	LastUsedAt    *time.Time `json:"last_used_at"`
+	LastUsedIP    string     `json:"last_used_ip"`
+}
