@@ -145,7 +145,9 @@ Pour les validations :
 npm run check
 ```
 
-Pour produire et publier **une nouvelle release Windows sans GitHub Actions**, lancez sous PowerShell, depuis `master` à jour et propre :
+La release est **automatique** : quand la version de `wails.json` change sur `master` (avec le fichier `RELEASE_NOTES_v<version>.md` correspondant), le workflow `.github/workflows/release.yml` teste, compile `NetTools-<version>.exe`, calcule son `.sha256`, puis crée le tag et la release GitHub. Il est aussi lançable à la main (onglet Actions, « Release ») et ne fait rien si la release existe déjà.
+
+Pour produire et publier **une release Windows manuellement, sans GitHub Actions**, lancez sous PowerShell, depuis `master` à jour et propre :
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\publish_release.ps1

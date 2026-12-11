@@ -1,0 +1,84 @@
+name: Release
+
+# Publie automatiquement une release Windows quand la version de wails.json
+# change sur master et que la release correspondante n'existe pas encore.
+# Notes : RELEASE_NOTES_v<version>.md (obligatoire).
+
+on:
+  push:
+    branches: [master]
+    paths: [wails.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read version and skip if already released
+        id: ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./wails.json').info.productVersion")
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "Version invalide: $version"; exit 1; }
+          test -f "RELEASE_NOTES_v${version}.md" || { echo "RELEASE_NOTES_v${version}.md manquant"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v${version}" >/dev/null 2>&1; then
+            echo "Release v${version} existe deja, rien a faire."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.ver.outputs.skip != 'true'
+        with:
+          go-version: '1.26.12'
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.ver.outputs.skip != 'true'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Tests
+        if: steps.ver.outputs.skip != 'true'
+        run: go test -mod=readonly ./... -count=1
+      - name: Install Wails
+        if: steps.ver.outputs.skip != 'true'
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+      - name: Build
+        if: steps.ver.outputs.skip != 'true'
+        run: wails build -m -platform windows/amd64
+      - name: Package and checksum
+        if: steps.ver.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir release
+          cp build/bin/NetTools.exe "release/NetTools-${VERSION}.exe"
+          cd release
+          sha256sum "NetTools-${VERSION}.exe" > "NetTools-${VERSION}.exe.sha256"
+          cat "NetTools-${VERSION}.exe.sha256"
+      - name: Create release
+        if: steps.ver.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" \
+            --target "${GITHUB_SHA}" \
+            --title "NetTools v${VERSION}" \
+            --notes-file "RELEASE_NOTES_v${VERSION}.md" \
+            "release/NetTools-${VERSION}.exe" \
+            "release/NetTools-${VERSION}.exe.sha256"

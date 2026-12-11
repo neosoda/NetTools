@@ -8,6 +8,9 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
+### Maintenance
+- Workflow GitHub Actions `release.yml` : publication automatique de la release Windows (exe versionné + SHA-256) lorsque la version de `wails.json` change sur `master`.
+
 ## [1.8.1] - 2026-12-10
 
 ### Corrections
