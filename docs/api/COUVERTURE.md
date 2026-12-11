@@ -96,6 +96,23 @@ Tous les chemins commencent par `/api/v1`. Le catalogue exact est donné par `GE
 | Paramètres | `GetSettings`, `SaveSettings` | `settings.get`, `settings.update` (simulation) | `GET /settings`, `PATCH /settings` | R / W |
 | Annuler une tâche, tout arrêter | `CancelTask`, `StopAllTasks` | `tasks.cancel`, `tasks.stop_all` (scope `api:admin`) | `POST /tasks/{type}/cancel`, `POST /tasks/stop-all` | W |
 
+## Administration de l'API et connexion au moteur (page API de l'interface)
+
+| Fonction | Méthode `App` | Opération API | Route | Risque |
+| --- | --- | --- | --- | --- |
+| État du serveur API et configuration | `GetAPIOverview` | `api.status` (lecture seule) | `GET /api/status` | R |
+| Modifier la configuration du serveur API | `SaveAPIConfig` | interface uniquement (voir les limites) | — | — |
+| Clés API : liste, création, révocation | `ListAPIKeys`, `CreateAPIKey`, `RevokeAPIKey` | `api.keys.list`, `api.keys.create`, `api.keys.revoke` | `GET`/`POST /api/keys`, `POST /api/keys/{id}/revoke` | R / W / D |
+| Catalogue des scopes | `GetAPIScopes` | `system.capabilities` | `GET /capabilities` | R |
+| Tâches API : liste, annulation | `GetAPIJobs`, `CancelAPIJob` | `jobs.list`, `jobs.cancel` | `GET /jobs`, `POST /jobs/{id}/cancel` | R / W |
+| Requêtes récentes | `GetAPIRequests` | `api.requests` | `GET /api/requests` | R |
+| Approbations : liste, décision | `GetAPIApprovals`, `DecideAPIApproval` | `approvals.list`, `approvals.decide` (`api:admin`) | `GET /approvals`, `POST /approvals/{token}/decide` | R / W |
+| État du moteur | `GetEngineStatus` | `system.engine` | `GET /engine` | R |
+| Autodiagnostic | `RunEngineSelfTest` | interface uniquement ; un client externe dispose de `GET /health` et `system.engine` | — | R |
+| Connexion de l'interface à un moteur (service, distant) | `GetEngineConnection`, `ConnectEngine`, `ForgetEngineConnection`, `UseLocalEngine` | interface uniquement | — | — |
+| Relais des appels de l'interface vers le moteur | `EngineCall` | `desktop.call` (interne) | `POST /desktop/call` | X |
+| Ouvrir la documentation interactive | `OpenAPIDocs` | interface uniquement | `/api/docs/` | — |
+
 ## Fonctions propres à l'API
 
 | Fonction | Opération API | Route |
