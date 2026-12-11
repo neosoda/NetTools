@@ -771,6 +771,7 @@ export namespace main {
 	    log_retention_days: number;
 	    ephemeral_inventory: boolean;
 	    ssh_host_key_policy: string;
+	    allowed_networks: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -785,6 +786,7 @@ export namespace main {
 	        this.log_retention_days = source["log_retention_days"];
 	        this.ephemeral_inventory = source["ephemeral_inventory"];
 	        this.ssh_host_key_policy = source["ssh_host_key_policy"];
+	        this.allowed_networks = source["allowed_networks"];
 	    }
 	}
 	export class AuditLogQuery {

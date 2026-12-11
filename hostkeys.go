@@ -52,6 +52,9 @@ func (a *App) currentHostKeyPolicy() string {
 func (a *App) installHostKeyVerifier() {
 	if s, err := a.GetSettings(); err == nil {
 		a.hostKeyPolicy.Store(s.SSHHostKeyPolicy)
+		if err := setAutomationScope(s.AllowedNetworks); err != nil {
+			logger.Error("périmètre réseau autorisé invalide", err)
+		}
 	}
 	nssh.HostKeyVerifier = a.verifyHostKey
 }

@@ -3,6 +3,12 @@
     "schemas": {
       "AppSettings": {
         "properties": {
+          "allowed_networks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "backup_dir": {
             "type": "string"
           },
@@ -2055,7 +2061,16 @@
       },
       "SettingsInput": {
         "properties": {
+          "allowed_networks": {
+            "description": "Authorized network scope for API, MCP and scheduled operations (CIDR or IP); empty list = no restriction. Requires api:admin.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 256,
+            "type": "array"
+          },
           "backup_dir": {
+            "description": "Absolute local path; network shares and system locations are refused. Requires api:admin.",
             "type": "string"
           },
           "ephemeral_inventory": {

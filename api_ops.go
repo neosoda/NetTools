@@ -840,10 +840,12 @@ type LogFileInput struct {
 type SettingsInput struct {
 	Theme              *string `json:"theme" enum:"dark,light"`
 	Language           *string `json:"language"`
-	BackupDir          *string `json:"backup_dir"`
+	BackupDir          *string `json:"backup_dir" doc:"Absolute local path; network shares and system locations are refused. Requires api:admin."`
 	MaxWorkers         *int    `json:"max_workers" min:"1" maxval:"512"`
 	LogRetentionDays   *int    `json:"log_retention_days" maxval:"3650"`
 	EphemeralInventory *bool   `json:"ephemeral_inventory"`
+	// Changing these two settings requires the api:admin scope.
+	AllowedNetworks *[]string `json:"allowed_networks" max:"256" doc:"Authorized network scope for API, MCP and scheduled operations (CIDR or IP); empty list = no restriction. Requires api:admin."`
 }
 
 // SettingsChange previews a settings update.
@@ -863,10 +865,13 @@ type TaskStopResult struct {
 	CancelledJobs int    `json:"cancelled_jobs"`
 }
 
-func (a *App) applySettings(in *SettingsInput) (SettingsChange, error) {
+func (a *App) applySettings(ctx context.Context, in *SettingsInput) (SettingsChange, error) {
 	cur, err := a.GetSettings()
 	if err != nil {
 		return SettingsChange{}, err
+	}
+	if (in.BackupDir != nil || in.AllowedNetworks != nil) && !api.PrincipalFrom(ctx).HasScope("api:admin") {
+		return SettingsChange{}, api.Forbidden("changing backup_dir or allowed_networks requires the api:admin scope")
 	}
 	next := *cur
 	if in.Theme != nil {
@@ -876,10 +881,20 @@ func (a *App) applySettings(in *SettingsInput) (SettingsChange, error) {
 		next.Language = *in.Language
 	}
 	if in.BackupDir != nil {
-		if *in.BackupDir != "" && !filepath.IsAbs(*in.BackupDir) {
-			return SettingsChange{}, api.BadRequest("backup_dir must be an absolute path")
+		if err := validateStorageDir(*in.BackupDir, false); err != nil {
+			return SettingsChange{}, api.BadRequest("%v", err)
 		}
 		next.BackupDir = *in.BackupDir
+	}
+	if in.AllowedNetworks != nil {
+		_, nets, err := parseNetworks(*in.AllowedNetworks)
+		if err != nil {
+			return SettingsChange{}, api.BadRequest("%v", err)
+		}
+		if nets == nil {
+			nets = []string{}
+		}
+		next.AllowedNetworks = nets
 	}
 	if in.MaxWorkers != nil {
 		next.MaxWorkers = *in.MaxWorkers
@@ -1018,7 +1033,7 @@ func (a *App) registerInventoryOps(r *api.Registry) {
 		api.Define(api.Operation{ID: "inventory.devices.test_connection", Method: "POST", Path: "/devices/{id}/test-connection", Tag: "inventory", Scope: "commands:run", Risk: api.RiskExecute, GroupAware: true, Idempotent: true, Timeout: 30 * time.Second,
 			Summary: "Tester la connexion SSH", Description: "Ouvre puis ferme une session SSH avec l'identifiant de l'équipement et met à jour son état de connectivité."},
 			func(ctx context.Context, in *IDInput) (ConnectionTest, error) {
-				if err := deviceAllowed(ctx, in.ID); err != nil {
+				if err := networkDeviceAllowed(ctx, in.ID); err != nil {
 					return ConnectionTest{}, err
 				}
 				res := a.testDeviceConnection(ctx, in.ID)
@@ -1221,6 +1236,9 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if in.CIDR == "" && len(in.IPList) == 0 {
 					return nil, api.BadRequest("cidr or ip_list is required")
 				}
+				if err := scanInScope(in); err != nil {
+					return nil, err
+				}
 				devices, err := a.scanNetwork(ctx, ScanRequest{CIDR: in.CIDR, IPList: in.IPList, Community: in.Community, CredentialID: in.CredentialID, Workers: in.Workers, TimeoutSec: in.TimeoutSec})
 				if devices == nil {
 					devices = []models.Device{}
@@ -1228,6 +1246,9 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				return devices, err
 			}),
 			func(ctx context.Context, in *ScanInput) (any, error) {
+				if err := scanInScope(in); err != nil {
+					return nil, err
+				}
 				targets := append([]string(nil), in.IPList...)
 				if in.CIDR != "" {
 					if strings.Contains(in.CIDR, "/") {
@@ -1272,6 +1293,9 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 			func(ctx context.Context, in *SNMPTestInput) (SNMPTestResult, error) {
 				if !validIP(in.IP) {
 					return SNMPTestResult{}, api.BadRequest("invalid ip %q", in.IP)
+				}
+				if err := checkScopeIPs(in.IP); err != nil {
+					return SNMPTestResult{}, err
 				}
 				if in.CredentialID != "" {
 					return a.TestSNMPHostWithCredential(in.IP, in.CredentialID, in.TimeoutSec), nil
@@ -1433,7 +1457,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := validateCommands(in.Commands); err != nil {
 					return nil, err
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1444,7 +1468,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := validateCommands(in.Commands); err != nil {
 					return nil, err
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1460,7 +1484,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := validateCommands([]string{in.Command}); err != nil {
 					return TerminalResult{}, err
 				}
-				if err := deviceAllowed(ctx, in.ID); err != nil {
+				if err := networkDeviceAllowed(ctx, in.ID); err != nil {
 					return TerminalResult{}, err
 				}
 				out, err := a.runTerminalCommand(ctx, in.ID, in.Command, in.CredentialID)
@@ -1530,7 +1554,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err := notFoundIfMissing(&models.Playbook{}, in.ID); err != nil {
 					return nil, err
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1550,7 +1574,7 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 				if err != nil {
 					return nil, api.BadRequest("%v", err)
 				}
-				devices, err := resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+				devices, err := networkTargets(ctx, in.DeviceIDs, in.GroupID)
 				if err != nil {
 					return nil, err
 				}
@@ -1587,6 +1611,13 @@ func (a *App) registerExecutionOps(r *api.Registry) {
 	)
 }
 
+func scanInScope(in *ScanInput) error {
+	if err := checkScopeRange(in.CIDR); err != nil {
+		return err
+	}
+	return checkScopeIPs(in.IPList...)
+}
+
 func (a *App) scanPreview(pv ScanPreview, in *ScanInput) (any, error) {
 	params, err := a.getSNMPParams(in.CredentialID)
 	if err != nil {
@@ -1613,13 +1644,31 @@ func (a *App) backupTargets(ctx context.Context, in *BackupInput) ([]models.Devi
 			return nil, api.BadRequest("invalid ip %q", ip)
 		}
 	}
+	if err := checkScopeIPs(in.IPList...); err != nil {
+		return nil, err
+	}
 	if len(in.DeviceIDs) == 0 && in.GroupID == "" {
 		if len(in.IPList) == 0 {
 			return nil, api.BadRequest("device_ids, group_id or ip_list is required")
 		}
 		return []models.Device{}, nil
 	}
-	return resolveTargets(ctx, in.DeviceIDs, in.GroupID)
+	return networkTargets(ctx, in.DeviceIDs, in.GroupID)
+}
+
+// networkTargets resolves the devices of an operation that connects to them
+// and enforces the authorized network scope.
+func networkTargets(ctx context.Context, ids []string, groupID string) ([]models.Device, error) {
+	devices, err := resolveTargets(ctx, ids, groupID)
+	if err != nil {
+		return nil, err
+	}
+	return devices, checkScopeDevices(devices)
+}
+
+func networkDeviceAllowed(ctx context.Context, id string) error {
+	_, err := networkTargets(ctx, []string{id}, "")
+	return err
 }
 
 // deviceOutput prepares text coming from equipment for API clients: terminal
@@ -1787,7 +1836,7 @@ func (a *App) registerAdminOps(r *api.Registry) {
 		api.WithDryRun(api.Define(api.Operation{ID: "settings.update", Method: "PATCH", Path: "/settings", Tag: "settings", Scope: "settings:write", Risk: api.RiskWrite, Idempotent: true,
 			Summary: "Modifier les paramètres", Description: "Mise à jour partielle ; dry_run=true montre l'avant/après."},
 			func(ctx context.Context, in *SettingsInput) (AppSettings, error) {
-				ch, err := a.applySettings(in)
+				ch, err := a.applySettings(ctx, in)
 				if err != nil {
 					return AppSettings{}, err
 				}
@@ -1797,7 +1846,7 @@ func (a *App) registerAdminOps(r *api.Registry) {
 				auditAPI(a, "settings_updated", "settings", "app", "")
 				return ch.After, nil
 			}),
-			func(ctx context.Context, in *SettingsInput) (any, error) { return a.applySettings(in) }),
+			func(ctx context.Context, in *SettingsInput) (any, error) { return a.applySettings(ctx, in) }),
 		api.Define(api.Operation{ID: "tasks.cancel", Method: "POST", Path: "/tasks/{type}/cancel", Tag: "jobs", Scope: "api:admin", Risk: api.RiskWrite, Idempotent: true,
 			Summary: "Arrêter une tâche du moteur", Description: "Arrête le scan, la sauvegarde ou le playbook en cours, qu'il ait été lancé depuis l'interface ou l'API."},
 			func(ctx context.Context, in *TaskInput) (map[string]bool, error) {

@@ -2538,6 +2538,9 @@ type AppSettings struct {
 	// changed key), "strict" (only keys approved by an administrator) or
 	// "off" (no verification, legacy behaviour).
 	SSHHostKeyPolicy string `json:"ssh_host_key_policy"`
+	// AllowedNetworks limits automated operations (API, MCP, scheduled jobs)
+	// to these CIDR blocks or addresses; empty means no restriction.
+	AllowedNetworks []string `json:"allowed_networks"`
 }
 
 func (a *App) GetSettings() (*AppSettings, error) {
@@ -2580,6 +2583,17 @@ func (a *App) SaveSettings(settings AppSettings) error {
 	default:
 		return fmt.Errorf("politique de clé d'hôte SSH inconnue : %q (tofu, strict ou off)", settings.SSHHostKeyPolicy)
 	}
+	_, nets, err := parseNetworks(settings.AllowedNetworks)
+	if err != nil {
+		return err
+	}
+	settings.AllowedNetworks = nets
+	// The interface may choose a network share; system locations are refused.
+	if cur, err := a.GetSettings(); err != nil || cur.BackupDir != settings.BackupDir {
+		if err := validateStorageDir(settings.BackupDir, true); err != nil {
+			return err
+		}
+	}
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err
@@ -2593,7 +2607,7 @@ func (a *App) SaveSettings(settings AppSettings) error {
 		a.backupMgr.SetBackupDir(settings.BackupDir)
 	}
 	a.hostKeyPolicy.Store(settings.SSHHostKeyPolicy)
-	return nil
+	return setAutomationScope(settings.AllowedNetworks)
 }
 
 // ─────────────────────────────────────────────
@@ -2605,15 +2619,17 @@ func (a *App) runScheduledJob(ctx context.Context, jobType string, payload map[s
 		fmt.Sprintf(`{"job_type":"%s"}`, jobType), "running", 0)
 
 	start := time.Now()
-	var err error
+	err := scheduledJobInScope(jobType, payload)
 
-	switch jobType {
-	case "backup":
+	switch {
+	case err != nil:
+		// outside the authorized network scope: nothing is executed
+	case jobType == "backup":
 		deviceIDs := extractStringSlice(payload, "device_ids")
 		configType := extractString(payload, "config_type", "running")
 		credID := extractString(payload, "credential_id", "")
 		_, err = a.RunBackup(BackupRequest{DeviceIDs: deviceIDs, ConfigType: configType, CredentialID: credID})
-	case "scan":
+	case jobType == "scan":
 		cidr := extractString(payload, "cidr", "")
 		credID := extractString(payload, "credential_id", "")
 		if cidr == "" {
@@ -2621,14 +2637,14 @@ func (a *App) runScheduledJob(ctx context.Context, jobType string, payload map[s
 		} else {
 			_, err = a.ScanNetwork(ScanRequest{CIDR: cidr, CredentialID: credID})
 		}
-	case "audit":
+	case jobType == "audit":
 		deviceIDs := extractStringSlice(payload, "device_ids")
 		if len(deviceIDs) == 0 {
 			err = fmt.Errorf("audit job missing device_ids")
 		} else {
 			_, err = a.RunAudit(deviceIDs)
 		}
-	case "playbook":
+	case jobType == "playbook":
 		playbookID := extractString(payload, "playbook_id", "")
 		deviceIDs := extractStringSlice(payload, "device_ids")
 		if playbookID == "" || len(deviceIDs) == 0 {
@@ -2636,7 +2652,7 @@ func (a *App) runScheduledJob(ctx context.Context, jobType string, payload map[s
 		} else {
 			_, err = a.RunPlaybook(PlaybookRunRequest{PlaybookID: playbookID, DeviceIDs: deviceIDs})
 		}
-	case "ssh_command":
+	case jobType == "ssh_command":
 		deviceIDs := extractStringSlice(payload, "device_ids")
 		commands := extractStringSlice(payload, "commands")
 		if len(deviceIDs) == 0 || len(commands) == 0 {

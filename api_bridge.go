@@ -342,6 +342,11 @@ func (a *App) RunEngineSelfTest() []SelfTestCheck {
 	add("Planificateur", info["scheduler"] == "running", false, fmt.Sprintf("%v tâche(s) planifiée(s) active(s)", info["scheduled_jobs"]))
 	n, _ := info["ssh_host_keys_to_review"].(int)
 	add("Clés d'hôte SSH", n == 0, true, fmt.Sprintf("politique %s ; %d clé(s) à examiner", a.currentHostKeyPolicy(), n))
+	if p := automationScope.Load(); p == nil {
+		add("Périmètre réseau autorisé", false, true, "non défini : l'API, MCP et les tâches planifiées peuvent viser n'importe quelle adresse (Paramètres)")
+	} else {
+		add("Périmètre réseau autorisé", true, true, fmt.Sprintf("%d réseau(x) autorisé(s) pour les opérations automatisées", len(*p)))
+	}
 	if a.apiRt == nil {
 		add("API", false, true, "API non initialisée")
 		return out
