@@ -8,6 +8,12 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ## [Non publié]
 
+## [1.9.1] - 2026-12-11
+
+### Corrigé
+
+- Plantage de l'EXE au lancement d'une découverte réseau (récursion infinie dans l'émission des événements de l'interface).
+
 ## [1.9.0] - 2026-12-11
 
 ### Ajouts — autonomie et exploitation

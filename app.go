@@ -202,6 +202,9 @@ func (a *App) shutdown(ctx context.Context) {
 // STOP ALL TASKS
 // ─────────────────────────────────────────────
 
+// wailsEmit is the Wails runtime emitter (replaceable in tests).
+var wailsEmit = runtime.EventsEmit
+
 func (a *App) emitEvent(eventName string, optionalData ...interface{}) {
 	if a.events != nil {
 		var data any
@@ -217,7 +220,7 @@ func (a *App) emitEvent(eventName string, optionalData ...interface{}) {
 	defer func() {
 		_ = recover()
 	}()
-	a.emitEvent(eventName, optionalData...)
+	wailsEmit(a.ctx, eventName, optionalData...)
 }
 
 func (a *App) registerTaskCancel(taskType string, cancel context.CancelFunc) func() {
