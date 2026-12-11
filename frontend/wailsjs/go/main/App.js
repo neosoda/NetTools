@@ -38,8 +38,16 @@ export function CompareDiff(arg1) {
   return window['go']['main']['App']['CompareDiff'](arg1);
 }
 
+export function ConnectEngine(arg1, arg2) {
+  return window['go']['main']['App']['ConnectEngine'](arg1, arg2);
+}
+
 export function CreateAPIKey(arg1) {
   return window['go']['main']['App']['CreateAPIKey'](arg1);
+}
+
+export function DecideAPIApproval(arg1, arg2) {
+  return window['go']['main']['App']['DecideAPIApproval'](arg1, arg2);
 }
 
 export function DeleteAuditRule(arg1) {
@@ -66,6 +74,10 @@ export function DeleteScheduledJob(arg1) {
   return window['go']['main']['App']['DeleteScheduledJob'](arg1);
 }
 
+export function EngineCall(arg1, arg2) {
+  return window['go']['main']['App']['EngineCall'](arg1, arg2);
+}
+
 export function ExportBackupsZip(arg1) {
   return window['go']['main']['App']['ExportBackupsZip'](arg1);
 }
@@ -80,6 +92,18 @@ export function ExportInventory(arg1, arg2) {
 
 export function ExportScan(arg1, arg2) {
   return window['go']['main']['App']['ExportScan'](arg1, arg2);
+}
+
+export function ForgetEngineConnection() {
+  return window['go']['main']['App']['ForgetEngineConnection']();
+}
+
+export function ForgetSSHHostKey(arg1) {
+  return window['go']['main']['App']['ForgetSSHHostKey'](arg1);
+}
+
+export function GetAPIApprovals(arg1) {
+  return window['go']['main']['App']['GetAPIApprovals'](arg1);
 }
 
 export function GetAPIJobs() {
@@ -138,6 +162,14 @@ export function GetDevicesByIPs(arg1) {
   return window['go']['main']['App']['GetDevicesByIPs'](arg1);
 }
 
+export function GetEngineConnection() {
+  return window['go']['main']['App']['GetEngineConnection']();
+}
+
+export function GetEngineStatus() {
+  return window['go']['main']['App']['GetEngineStatus']();
+}
+
 export function GetLastScanDevices() {
   return window['go']['main']['App']['GetLastScanDevices']();
 }
@@ -152,6 +184,10 @@ export function GetLogFiles() {
 
 export function GetPlaybooks() {
   return window['go']['main']['App']['GetPlaybooks']();
+}
+
+export function GetSSHHostKeys() {
+  return window['go']['main']['App']['GetSSHHostKeys']();
 }
 
 export function GetScheduledJobs() {
@@ -188,6 +224,10 @@ export function RunAuditFiltered(arg1, arg2) {
 
 export function RunBackup(arg1) {
   return window['go']['main']['App']['RunBackup'](arg1);
+}
+
+export function RunEngineSelfTest() {
+  return window['go']['main']['App']['RunEngineSelfTest']();
 }
 
 export function RunPlaybook(arg1) {
@@ -260,4 +300,12 @@ export function TestSNMPHostWithCredential(arg1, arg2, arg3) {
 
 export function ToggleScheduledJob(arg1, arg2) {
   return window['go']['main']['App']['ToggleScheduledJob'](arg1, arg2);
+}
+
+export function TrustSSHHostKey(arg1, arg2) {
+  return window['go']['main']['App']['TrustSSHHostKey'](arg1, arg2);
+}
+
+export function UseLocalEngine() {
+  return window['go']['main']['App']['UseLocalEngine']();
 }
