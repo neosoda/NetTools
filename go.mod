@@ -15,7 +15,7 @@ require (
 	github.com/wailsapp/wails/v2 v2.17.2
 	github.com/xuri/excelize/v2 v2.11.1
 	golang.org/x/crypto v0.60.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.31.2
 )
