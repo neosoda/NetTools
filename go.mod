@@ -12,7 +12,7 @@ require (
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/rs/zerolog v1.35.1
 	github.com/sergi/go-diff v1.4.5
-	github.com/wailsapp/wails/v2 v2.17.1
+	github.com/wailsapp/wails/v2 v2.17.2
 	github.com/xuri/excelize/v2 v2.11.1
 	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0
