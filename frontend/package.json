@@ -38,7 +38,7 @@
     "swagger-ui-dist": "^5.36.0",
     "tailwindcss": "^4.2.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.5"
+    "vite": "8.3.7"
   },
   "overrides": {
     "picomatch": "^4.0.4",
