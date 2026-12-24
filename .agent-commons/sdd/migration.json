@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "source": ".sentinel-sdd",
+  "sourceVersion": "0.2.0",
+  "sourceDigest": "493527e3cd90c3735645c450d493b229e985ce42cbcee9cdca73ecdea3ce34bf",
+  "migratedAt": "2026-12-24T14:10:17.660Z",
+  "backup": "nettools-20261224141017-fbd591"
+}
