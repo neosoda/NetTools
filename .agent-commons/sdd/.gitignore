@@ -1,0 +1,6 @@
+integrity.key
+.lock
+*.tmp-*
+# Historique local : sorties brutes et chemins de la machine, sans valeur sans la cle.
+audits/
+validations/
